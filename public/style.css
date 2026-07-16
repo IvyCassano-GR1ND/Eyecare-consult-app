@@ -116,6 +116,7 @@ button:hover { filter: brightness(1.05); }
 .popup-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .invitee-patient { font-size: 18px; font-weight: 700; color: var(--primary); }
 .confirm-modal { position: fixed; inset: 0; background: rgba(18, 33, 56, 0.36); display: flex; align-items: center; justify-content: center; z-index: 2000; }
+.confirm-modal.hidden { display: none; }
 .confirm-card { width: min(420px, calc(100vw - 32px)); background: white; border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 12px 32px rgba(12, 35, 64, 0.18); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .ghost-btn { background: white; color: var(--primary); border: 1px solid var(--border); }
