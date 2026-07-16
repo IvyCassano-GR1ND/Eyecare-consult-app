@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: eyecare-consult-app
+    env: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: EYECONSULT_DATA_DIR
+        value: /var/data
+    disk:
+      name: eyecare-data
+      mountPath: /var/data
+      sizeGB: 1

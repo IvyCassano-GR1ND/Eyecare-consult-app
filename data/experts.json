@@ -1,0 +1,62 @@
+[
+  {
+    "id": "exp-001",
+    "name": "周建军",
+    "department": "眼底病",
+    "title": "主任医师",
+    "level": "副主任医师",
+    "specialty": "糖尿病视网膜病变",
+    "schedule": "周一/周三 09:00-12:00",
+    "available": true
+  },
+  {
+    "id": "exp-002",
+    "name": "李晓梅",
+    "department": "角膜病",
+    "title": "教授",
+    "level": "主任医师",
+    "specialty": "角膜移植与干眼综合治疗",
+    "schedule": "周二/周四 14:00-17:00",
+    "available": true
+  },
+  {
+    "id": "exp-003",
+    "name": "陈志强",
+    "department": "青光眼",
+    "title": "主任医师",
+    "level": "副主任医师",
+    "specialty": "青光眼手术与视野评估",
+    "schedule": "周一/周五 10:00-13:00",
+    "available": true
+  },
+  {
+    "id": "exp-004",
+    "name": "王海燕",
+    "department": "眼整形",
+    "title": "副主任医师",
+    "level": "副主任医师",
+    "specialty": "眼整形与眼眶疾病",
+    "schedule": "周三/周六 09:00-11:00",
+    "available": true
+  },
+  {
+    "id": "exp-005",
+    "name": "冯雅琪",
+    "department": "眼底病",
+    "title": "主任医师",
+    "level": "主任医师",
+    "specialty": "玻璃体手术与视网膜前沿治疗",
+    "schedule": "周二/周四 08:00-12:00",
+    "available": true
+  },
+  {
+    "id": "exp-006",
+    "name": "许沛然",
+    "department": "白内障",
+    "title": "教授",
+    "level": "主任医师",
+    "specialty": "超声乳化白内障",
+    "schedule": "周五 13:00-16:00",
+    "available": true
+  }
+]

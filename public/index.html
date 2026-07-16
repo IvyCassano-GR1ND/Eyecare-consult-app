@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>眼科会诊邀请小程序</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <div class="step-nav" id="stepNav">
+        <button type="button" id="navPrev" class="nav-btn">&lt;</button>
+        <div class="nav-title" id="navTitle">登录页</div>
+        <button type="button" id="navNext" class="nav-btn">&gt;</button>
+      </div>
+
+      <header class="hero">
+        <h1>眼科内部会诊邀请系统</h1>
+        <p>蓝白主色，支持优先级邀约、自动补邀、超时提醒与会诊状态锁定。</p>
+      </header>
+
+      <section class="panel login-card" id="loginCard">
+        <h2>工号/手机号登录</h2>
+        <input id="workId" placeholder="工号或手机号" value="admin" />
+        <input id="password" type="password" placeholder="密码" value="123456" />
+        <button id="loginBtn">登录</button>
+        <div id="loginNotice" class="notice"></div>
+      </section>
+
+      <section class="panel login-card hidden" id="roleSelectCard">
+        <h2>请选择使用端口</h2>
+        <p class="small-note">登录成功后，请选择进入“申请发出端”或“申请接收端”。</p>
+        <div class="role-selector" role="group" aria-label="选择使用场景">
+          <button type="button" class="role-btn" data-role="sponsor">申请发出端</button>
+          <button type="button" class="role-btn" data-role="invitee">申请接收端</button>
+        </div>
+      </section>
+
+      <section class="panel hidden" id="mainApp">
+        <div class="grid" id="sponsorWorkbench">
+          <div class="main-column">
+            <div class="section-card">
+              <div class="section-title">院内会诊申请单</div>
+              <form id="consultationForm" class="form-card">
+                <div class="field-grid">
+                  <label>患者姓名<input name="patientName" placeholder="请输入患者姓名" /></label>
+                  <label>年龄<input name="age" placeholder="如 58" /></label>
+                  <label>性别<select name="gender"><option value="">请选择</option><option value="男">男</option><option value="女">女</option></select></label>
+                  <label>科室<input name="department" placeholder="如 眼底病" value="眼底病" /></label>
+                </div>
+                <div class="field-grid">
+                  <label>拟诊/现病史<input name="diagnosis" placeholder="请输入主诉及现病史" /></label>
+                  <label>既往史<input name="history" placeholder="既往病史" /></label>
+                  <label>家族史<input name="familyHistory" placeholder="家族病史" /></label>
+                  <label>会诊原因<textarea name="requestReason" rows="3" placeholder="请描述本次会诊需求"></textarea></label>
+                </div>
+                <div class="field-grid">
+                  <label>视力（L/R）<input name="visualAcuity" placeholder="L: 0.2 / R: 0.3" /></label>
+                  <label>眼压（L/R）<input name="intraocularPressure" placeholder="L: 16 / R: 15" /></label>
+                  <label>视野（L/R）<input name="visualField" placeholder="L: 正常 / R: 轻度缺损" /></label>
+                  <label>眼轴（L/R）<input name="axialLength" placeholder="L: 24.2 / R: 24.5" /></label>
+                </div>
+                <div class="field-grid">
+                  <label>裂隙灯（L/R）<input name="slitLamp" placeholder="L: ... / R: ..." /></label>
+                  <label>前置镜/眼底（L/R）<input name="fundusExam" placeholder="L: ... / R: ..." /></label>
+                  <label>OCT（L/R）<input name="oct" placeholder="L: ... / R: ..." /></label>
+                  <label>超声（L/R）<input name="ultrasound" placeholder="L: ... / R: ..." /></label>
+                </div>
+                <div class="field-grid">
+                  <label>会诊时间<input name="consultationTime" value="2026-07-20 10:00" /></label>
+                  <label>会诊地点<input name="consultationLocation" value="门诊会诊室" /></label>
+                  <label>补充说明<textarea name="additionalNote" rows="2" placeholder="可补充附件/特殊要求"></textarea></label>
+                </div>
+                <div class="card">
+                  <div class="row-head">
+                    <strong>会诊科室与人数</strong>
+                    <button type="button" id="addDepartmentRow">新增科室</button>
+                  </div>
+                  <div id="departmentRows"></div>
+                </div>
+                <div class="card">
+                  <label for="requiredExpertInput">指定专家（姓名）</label>
+                  <input id="requiredExpertInput" name="requiredExpertInput" list="expertOptions" placeholder="如：周建军 或 周建军（眼底病）" />
+                  <datalist id="expertOptions"></datalist>
+                  <div id="expertLinkTip" class="small-note">输入姓名后，系统会自动关联对应专家工号/ID。</div>
+                </div>
+                <button type="submit" class="submit-btn">提交会诊申请</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="side-column">
+            <div class="section-card">
+              <div class="section-title">专家团队</div>
+              <div id="expertList" class="list-card"></div>
+            </div>
+            <div class="section-card">
+              <div class="section-title">流程说明</div>
+              <ul class="process-list">
+                <li>按科室与人数自动生成邀请名单</li>
+                <li>同意人数达到目标后立即锁定并停止继续邀约</li>
+                <li>超时未回将转为 U，并触发补邀</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div id="sponsorView" class="workspace-panel">
+            <div class="section-title">会诊单列表</div>
+            <div id="consultationList" class="list-card"></div>
+          </div>
+          <div id="inviteeView" class="workspace-panel hidden">
+            <div class="section-title">被邀请端视角</div>
+            <div class="invitee-topbar">
+              <select id="inviteeSelect"></select>
+              <div id="inviteeQuickStats" class="quick-stats"></div>
+            </div>
+            <div id="inviteeSummary" class="summary-card"></div>
+            <div id="inviteeReminderList" class="reminder-list"></div>
+            <div class="task-board">
+              <div class="task-panel">
+                <div class="section-title">待办事项</div>
+                <div id="inviteeTodoList" class="task-list"></div>
+              </div>
+              <div class="task-panel">
+                <div class="section-title">未处理患者</div>
+                <div id="inviteeList" class="list-card"></div>
+              </div>
+              <div class="task-panel">
+                <div class="section-title">已处理</div>
+                <div id="inviteeHandledList" class="task-list"></div>
+              </div>
+            </div>
+            <div class="task-panel">
+              <div class="section-title">今日处理记录</div>
+              <div id="inviteeProcessedRecords" class="task-list"></div>
+            </div>
+            <div id="invitePopup" class="invite-popup"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>
