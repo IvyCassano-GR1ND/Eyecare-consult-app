@@ -22,8 +22,11 @@
       <section class="panel login-card" id="loginCard">
         <h2>工号/手机号登录</h2>
         <input id="workId" placeholder="工号或手机号" value="admin" />
-        <input id="password" type="password" placeholder="密码" value="123456" />
+        <input id="loginName" placeholder="姓名自动回填" readonly />
+        <input id="password" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="六位数字密码" value="123456" />
         <button id="loginBtn">登录</button>
+        <div class="small-note">试登录账号</div>
+        <div id="loginExamples" class="login-examples"></div>
         <div id="loginNotice" class="notice"></div>
       </section>
 
@@ -113,6 +116,7 @@
           <div id="inviteeView" class="workspace-panel hidden">
             <div class="section-title">被邀请端视角</div>
             <div class="invitee-topbar">
+              <div id="inviteeCurrentUser" class="current-user-badge"></div>
               <select id="inviteeSelect"></select>
               <div id="inviteeQuickStats" class="quick-stats"></div>
             </div>
@@ -141,6 +145,7 @@
         </div>
       </section>
     </div>
+    <div id="confirmModal" class="confirm-modal hidden"></div>
     <script src="/app.js"></script>
   </body>
 </html>

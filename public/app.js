@@ -8,11 +8,100 @@ const state = {
   selectedRole: null,
   uiStep: 'login',
   expandedConsultationId: null,
+  currentUser: null,
+  loginExamples: [],
   inviteeSelectedEntryId: null,
   inviteeSelectedExpertId: null,
   activeInviteeRecordConsultationId: null,
   activeExpertId: null
 };
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function getInviteStatusLabel(status) {
+  const normalized = String(status || '').toLowerCase();
+  if (normalized === 'p') return '同意';
+  if (normalized === 'm') return '拒绝';
+  if (normalized === 'pending') return '等待';
+  if (normalized === 'u') return '等待';
+  if (normalized === 'cancelled') return '等待';
+  return '等待';
+}
+
+function formatDateKey(timestamp) {
+  if (!timestamp) return '未知日期';
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '未知日期';
+  return date.toLocaleDateString('zh-CN');
+}
+
+function pruneHistoryEntries(entries) {
+  const cutoff = Date.now() - (30 * 24 * 60 * 60 * 1000);
+  return entries.filter((entry) => entry.respondedAt && entry.respondedAt >= cutoff);
+}
+
+function openConfirmModal(message) {
+  const modal = document.getElementById('confirmModal');
+  if (!modal) return Promise.resolve(false);
+  modal.classList.remove('hidden');
+  modal.innerHTML = `
+    <div class="confirm-card">
+      <div class="section-title">操作确认</div>
+      <div class="consult-meta">${escapeHtml(message)}</div>
+      <div class="confirm-actions">
+        <button type="button" class="ghost-btn" data-confirm-cancel="true">取消</button>
+        <button type="button" data-confirm-ok="true">确定</button>
+      </div>
+    </div>
+  `;
+  return new Promise((resolve) => {
+    const onClick = (event) => {
+      const ok = event.target.closest('[data-confirm-ok]');
+      const cancel = event.target.closest('[data-confirm-cancel]');
+      if (!ok && !cancel) return;
+      modal.classList.add('hidden');
+      modal.innerHTML = '';
+      modal.removeEventListener('click', onClick);
+      resolve(Boolean(ok));
+    };
+    modal.addEventListener('click', onClick);
+  });
+}
+
+async function lookupLoginName() {
+  const workIdInput = document.getElementById('workId');
+  const nameInput = document.getElementById('loginName');
+  if (!workIdInput || !nameInput) return;
+  const workId = workIdInput.value.trim();
+  if (!workId) {
+    nameInput.value = '';
+    return;
+  }
+  const response = await fetch(`/api/auth/lookup?workId=${encodeURIComponent(workId)}`);
+  if (!response.ok) {
+    nameInput.value = '';
+    return;
+  }
+  const data = await response.json();
+  nameInput.value = data.user?.name || '';
+}
+
+function renderLoginExamples() {
+  const container = document.getElementById('loginExamples');
+  if (!container) return;
+  container.innerHTML = (state.loginExamples || []).map((user) => `
+    <button type="button" class="example-chip" data-login-example="${escapeHtml(user.workId)}" data-login-password="${escapeHtml(user.password)}" data-login-name="${escapeHtml(user.name)}">${escapeHtml(user.workId)} / ${escapeHtml(user.name)} / ${escapeHtml(user.password)}</button>
+  `).join('');
+}
+
+async function loadLoginExamples() {
+  const response = await fetch('/api/auth/examples');
+  const data = await response.json();
+  state.loginExamples = data;
+  renderLoginExamples();
+}
 
 function showNotice(message, isError = false) {
   const notice = document.getElementById('loginNotice');
@@ -98,6 +187,10 @@ function navigateStep(direction) {
 async function login() {
   const workId = document.getElementById('workId').value;
   const password = document.getElementById('password').value;
+  if (!/^\d{6}$/.test(password)) {
+    showNotice('密码需为六位数字', true);
+    return;
+  }
   const response = await fetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -106,6 +199,7 @@ async function login() {
   const data = await response.json();
   if (data.ok) {
     state.token = data.user.workId;
+    state.currentUser = data.user;
     setStep('role');
     showNotice('登录成功，请选择进入申请发出端或接收端');
   } else {
@@ -117,6 +211,7 @@ function enterRole(role) {
   state.selectedRole = role;
   state.expandedConsultationId = null;
   state.activeExpertId = null;
+  state.activeInviteeRecordConsultationId = null;
   setStep('workspace');
   loadExperts();
   loadConsultations();
@@ -359,7 +454,7 @@ function renderSponsorConsultations(consultations) {
       <div class="consult-meta">指定专家：${(consultation.requiredExpertRefs || []).map((expert) => `${expert.name}(${expert.id})`).join('；') || '无'}</div>
       <div class="consult-meta">患者基本信息：${getPatientInfoDisplay(consultation)}</div>
       ${renderProgressTrack(consultation)}
-      <div class="consult-meta">邀请：${consultation.invites.map((invite) => `${invite.expertName}:${invite.status}`).join(' | ')}</div>
+      ${renderInviteStatusLines(consultation)}
       <div class="detail-link-row"><a href="#" class="consult-link" data-open-detail="${consultation.id}">查看 ${consultation.patientName} 详情</a></div>
       ${renderInlineDetail(consultation, state.expandedConsultationId === consultation.id)}
       <div class="consult-actions">
@@ -369,6 +464,22 @@ function renderSponsorConsultations(consultations) {
       </div>
     </div>
   `).join('');
+}
+
+function renderInviteStatusLines(consultation) {
+  const invites = consultation.invites || [];
+  if (!invites.length) return '<div class="consult-meta">邀请：暂无</div>';
+  const grouped = invites.reduce((acc, invite) => {
+    const round = invite.round || 1;
+    if (!acc[round]) acc[round] = [];
+    acc[round].push(invite);
+    return acc;
+  }, {});
+  return Object.keys(grouped).sort((a, b) => Number(a) - Number(b)).map((round, index) => {
+    const prefix = index === 0 ? '邀请' : `递补第${round}轮`;
+    const items = grouped[round].map((invite) => `${invite.expertName}：${getInviteStatusLabel(invite.status)}`).join('；');
+    return `<div class="consult-meta">${prefix}：${items}</div>`;
+  }).join('');
 }
 
 function renderViews() {
@@ -397,10 +508,14 @@ function renderInviteeView(consultations) {
   const handledList = document.getElementById('inviteeHandledList');
   const processedRecords = document.getElementById('inviteeProcessedRecords');
   const popup = document.getElementById('invitePopup');
-  if (!select || !list || !summary || !reminderList || !quickStats || !todoList || !handledList || !processedRecords || !popup) return;
+  const currentUserBadge = document.getElementById('inviteeCurrentUser');
+  if (!select || !list || !summary || !reminderList || !quickStats || !todoList || !handledList || !processedRecords || !popup || !currentUserBadge) return;
+
+  currentUserBadge.textContent = `当前专家：${state.currentUser?.name || '未登录'}`;
 
   const allInviteeEntries = getInviteeEntries(consultations);
-  if (!allInviteeEntries.length) {
+  const userScopedEntries = state.currentUser?.name ? allInviteeEntries.filter((item) => item.expertName === state.currentUser.name) : allInviteeEntries;
+  if (!userScopedEntries.length) {
     select.innerHTML = '<option value="">暂无会诊记录</option>';
     list.innerHTML = '<div class="card">当前没有待处理会诊邀请。</div>';
     summary.innerHTML = '<div class="summary-card">暂无待处理邀请。</div>';
@@ -413,13 +528,13 @@ function renderInviteeView(consultations) {
   }
 
   const expertMap = new Map();
-  allInviteeEntries.forEach((item) => {
+  userScopedEntries.forEach((item) => {
     if (!expertMap.has(item.expertId)) expertMap.set(item.expertId, item.expertName);
   });
   const experts = [...expertMap.entries()].map(([id, name]) => ({ id, name }));
   const selectedExpertId = state.inviteeSelectedExpertId || select.value || experts[0].id;
   const resolvedExpertId = experts.some((item) => item.id === selectedExpertId) ? selectedExpertId : experts[0].id;
-  const currentExpertEntries = allInviteeEntries.filter((item) => item.expertId === resolvedExpertId);
+  const currentExpertEntries = userScopedEntries.filter((item) => item.expertId === resolvedExpertId);
   const pendingEntries = currentExpertEntries.filter((item) => item.status === 'pending' || item.note === '即将超时' || item.note === '超时未回');
   const fallbackEntry = pendingEntries[0] || currentExpertEntries[0];
   const selectedValue = state.inviteeSelectedEntryId || fallbackEntry.id;
@@ -441,7 +556,7 @@ function renderInviteeView(consultations) {
   summary.innerHTML = `
     <div class="summary-card">
       <strong>${current.expertName}</strong>
-      <div class="consult-meta">总邀请：${stats.totalInvites}｜已同意：${stats.accepted}｜总拒绝：${stats.declined}｜待回复：${stats.pending}｜提醒：${stats.reminder}</div>
+      <div class="consult-meta">总邀请：${stats.totalInvites}｜已同意：${stats.accepted}｜总拒绝：${stats.declined}｜待回复：${stats.pending}｜提醒：${stats.reminder}｜统计日期：${formatDateKey(Date.now())}</div>
     </div>
   `;
   quickStats.innerHTML = `
@@ -472,10 +587,18 @@ function renderInviteeView(consultations) {
     </div>
   `).join('') : '<div class="task-empty">暂无已处理事项。</div>';
 
-  const processedTodayEntries = currentExpertEntries.filter((item) => (item.status === 'P' || item.status === 'M') && isToday(item.respondedAt));
+  const processedEntries = pruneHistoryEntries(currentExpertEntries.filter((item) => item.status === 'P' || item.status === 'M'));
+  const processedTodayEntries = processedEntries.filter((item) => isToday(item.respondedAt));
+  const historyGroups = processedEntries.filter((item) => !isToday(item.respondedAt)).reduce((acc, item) => {
+    const key = formatDateKey(item.respondedAt);
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(item);
+    return acc;
+  }, {});
   processedRecords.innerHTML = processedTodayEntries.length ? processedTodayEntries.map((item) => `
     <div class="task-item invitee-record-item">
       <strong>${item.consultation.patientName}</strong>
+      <div class="consult-meta">日期：${formatDateKey(item.respondedAt)}</div>
       <div class="consult-meta">发出申请科室：${item.consultation.department || '未填'}</div>
       <div class="consult-meta">会诊原因：${item.consultation.requestReason || '未填'}</div>
       <div class="consult-meta">会诊时间/地点：${item.consultation.consultationTime || '待定'} · ${item.consultation.consultationLocation || '待定'}</div>
@@ -483,6 +606,21 @@ function renderInviteeView(consultations) {
       ${renderInviteeRecordDetail(item.consultation, state.activeInviteeRecordConsultationId === item.consultation.id)}
     </div>
   `).join('') : '<div class="task-empty">暂无今日处理记录。</div>';
+  const historyMarkup = Object.keys(historyGroups).sort((a, b) => new Date(b) - new Date(a)).map((dateKey) => `
+    <div class="history-block">
+      <div class="history-date">历史处理记录：${dateKey}</div>
+      ${historyGroups[dateKey].map((item) => `
+        <div class="task-item invitee-record-item">
+          <strong>${item.consultation.patientName}</strong>
+          <div class="consult-meta">发出申请科室：${item.consultation.department || '未填'}</div>
+          <div class="consult-meta">会诊原因：${item.consultation.requestReason || '未填'}</div>
+          <div class="detail-link-row"><a href="#" class="consult-link" data-open-invitee-record-detail="history-${item.consultation.id}-${dateKey}">查看 ${item.consultation.patientName} 详情</a></div>
+          ${renderInviteeRecordDetail(item.consultation, state.activeInviteeRecordConsultationId === `history-${item.consultation.id}-${dateKey}`)}
+        </div>
+      `).join('')}
+    </div>
+  `).join('');
+  processedRecords.innerHTML += historyMarkup;
 
   list.innerHTML = `
     <div class="consult-card">
@@ -533,7 +671,7 @@ function renderInviteeView(consultations) {
 
 async function createConsultation(event) {
   event.preventDefault();
-  if (!window.confirm('申请信息是否确认无误并提交？')) return;
+  if (!await openConfirmModal('申请信息是否确认无误并提交？')) return;
   const form = event.target;
   const body = Object.fromEntries(new FormData(form));
   const departmentNames = Array.from(form.querySelectorAll('select[name="departmentName[]"]')).map((select) => select.value);
@@ -560,7 +698,7 @@ async function respondToInvite(event) {
   const expertId = button.dataset.expert;
   const status = button.dataset.status;
   const actionText = status === 'P' ? '同意' : '拒绝';
-  if (!window.confirm(`确认要${actionText}该会诊申请吗？`)) return;
+  if (!await openConfirmModal(`确认要${actionText}该会诊申请吗？`)) return;
   const response = await fetch(`/api/consultations/${consultationId}/respond`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -596,6 +734,7 @@ async function addConsultationRecord(consultationId, text) {
 }
 
 document.getElementById('loginBtn').addEventListener('click', login);
+document.getElementById('workId').addEventListener('input', lookupLoginName);
 document.getElementById('consultationForm').addEventListener('submit', createConsultation);
 document.getElementById('addDepartmentRow').addEventListener('click', addDepartmentRow);
 document.getElementById('navPrev').addEventListener('click', () => navigateStep('prev'));
@@ -614,6 +753,13 @@ document.addEventListener('click', (event) => {
     event.preventDefault();
     const target = event.target.closest('[data-open-detail]');
     toggleConsultationDetail(target.dataset.openDetail);
+    return;
+  }
+  if (event.target.closest('[data-login-example]')) {
+    const target = event.target.closest('[data-login-example]');
+    document.getElementById('workId').value = target.dataset.loginExample;
+    document.getElementById('loginName').value = target.dataset.loginName;
+    document.getElementById('password').value = target.dataset.loginPassword;
     return;
   }
   if (event.target.closest('[data-open-invitee-record-detail]')) {
@@ -671,4 +817,6 @@ document.getElementById('inviteeSelect').addEventListener('change', (event) => {
   renderInviteeView(state.consultations || []);
 });
 renderDepartmentRows();
+loadLoginExamples();
+lookupLoginName();
 setStep('login');

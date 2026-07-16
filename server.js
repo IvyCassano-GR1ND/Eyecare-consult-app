@@ -11,6 +11,15 @@ const CONSULTATIONS_FILE = path.join(DATA_DIR, 'consultations.json');
 const EXPERTS_FILE = path.join(DATA_DIR, 'experts.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
+const LOGIN_USERS = [
+  { workId: 'admin', password: '123456', name: '会诊发起人', roleHint: 'sponsor' },
+  { workId: '002831', password: '123456', name: '李树宁', roleHint: 'invitee' },
+  { workId: '15129651327', password: '222555', name: '乔拉拉', roleHint: 'invitee' },
+  { workId: '009102', password: '654321', name: '周建军', roleHint: 'invitee' },
+  { workId: '13800138001', password: '135790', name: '王海燕', roleHint: 'invitee' },
+  { workId: 'doctor008', password: '888666', name: '冯雅琪', roleHint: 'invitee' }
+];
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -49,15 +58,35 @@ function seedExperts() {
     { id: 'exp-003', name: '陈志强', department: '青光眼', title: '主任医师', level: '副主任医师', specialty: '青光眼手术与视野评估', schedule: '周一/周五 10:00-13:00', available: true },
     { id: 'exp-004', name: '王海燕', department: '眼整形', title: '副主任医师', level: '副主任医师', specialty: '眼整形与眼眶疾病', schedule: '周三/周六 09:00-11:00', available: true },
     { id: 'exp-005', name: '冯雅琪', department: '眼底病', title: '主任医师', level: '主任医师', specialty: '玻璃体手术与视网膜前沿治疗', schedule: '周二/周四 08:00-12:00', available: true },
-    { id: 'exp-006', name: '许沛然', department: '白内障', title: '教授', level: '主任医师', specialty: '超声乳化白内障', schedule: '周五 13:00-16:00', available: true }
+    { id: 'exp-006', name: '许沛然', department: '白内障', title: '教授', level: '主任医师', specialty: '超声乳化白内障', schedule: '周五 13:00-16:00', available: true },
+    { id: 'exp-007', name: '李树宁', department: '青光眼', title: '主任医师', level: '主任医师', specialty: '擅长各类眼科疾病的诊断和治疗，尤其在成人和儿童青光眼疾病的诊治领域，具有深厚的临床经验和专业造诣。', schedule: '亦庄院区眼科专家出诊，具体以门诊公布为准', available: true }
   ];
+}
+
+function mergeExperts(existingExperts, seededExperts) {
+  const merged = new Map();
+  seededExperts.forEach((expert) => merged.set(expert.id, expert));
+  existingExperts.forEach((expert) => {
+    merged.set(expert.id, { ...merged.get(expert.id), ...expert });
+  });
+  return [...merged.values()];
+}
+
+function findLoginUser(workId) {
+  const normalized = String(workId || '').trim();
+  return LOGIN_USERS.find((user) => user.workId === normalized);
+}
+
+function getLoginHints() {
+  return LOGIN_USERS.map((user) => ({ workId: user.workId, name: user.name, password: user.password, roleHint: user.roleHint }));
 }
 
 function getExperts() {
   ensureDataDir();
-  let experts = readJson(EXPERTS_FILE, []);
-  if (!experts.length) {
-    experts = seedExperts();
+  const existingExperts = readJson(EXPERTS_FILE, []);
+  const seededExperts = seedExperts();
+  const experts = mergeExperts(existingExperts, seededExperts);
+  if (JSON.stringify(existingExperts) !== JSON.stringify(experts)) {
     writeJson(EXPERTS_FILE, experts);
   }
   return experts;
@@ -279,12 +308,29 @@ function handleRequest(req, res) {
   if (req.method === 'POST' && pathname === '/api/auth/login') {
     readBody(req).then((body) => {
       const { workId, password } = body;
-      if (workId === 'admin' && password === '123456') {
-        sendJson(res, 200, { ok: true, user: { workId, name: '会诊发起人' } });
+      const user = findLoginUser(workId);
+      if (user && String(password || '') === user.password) {
+        sendJson(res, 200, { ok: true, user: { workId: user.workId, name: user.name, roleHint: user.roleHint } });
       } else {
         sendJson(res, 401, { ok: false, message: '工号或密码错误' });
       }
     }).catch(() => sendJson(res, 500, { ok: false, message: 'login failed' }));
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/auth/lookup') {
+    const workId = parsedUrl.searchParams.get('workId');
+    const user = findLoginUser(workId);
+    if (!user) {
+      sendJson(res, 404, { ok: false, message: '未找到对应人员' });
+      return;
+    }
+    sendJson(res, 200, { ok: true, user: { workId: user.workId, name: user.name, roleHint: user.roleHint } });
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/auth/examples') {
+    sendJson(res, 200, getLoginHints());
     return;
   }
 

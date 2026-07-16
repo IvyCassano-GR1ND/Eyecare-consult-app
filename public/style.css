@@ -37,6 +37,9 @@ button:hover { filter: brightness(1.05); }
 .field-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #45647d; }
 .field-grid textarea { min-height: 68px; resize: vertical; }
 .small-note { font-size: 12px; color: #4b5563; }
+.login-examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.example-chip { background: rgba(60,125,192,0.08); color: var(--primary); border: 1px solid rgba(60,125,192,0.24); border-radius: 12px; padding: 8px 10px; font-size: 12px; cursor: pointer; }
+.current-user-badge { background: white; border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px; color: var(--primary); font-size: 13px; font-weight: 700; }
 .role-selector { display: flex; gap: 10px; margin-top: 10px; }
 .role-btn { background: white; color: var(--primary); border: 1px solid var(--primary); font-weight: 700; }
 .role-btn:hover { background: var(--primary-soft); }
@@ -75,6 +78,8 @@ button:hover { filter: brightness(1.05); }
 .invitee-record-item { position: relative; }
 .invitee-record-popover { display: none; border: 1px solid rgba(60,125,192,0.35); background: rgba(60,125,192,0.08); border-radius: 10px; padding: 8px; margin-top: 6px; }
 .invitee-record-popover.show { display: block; }
+.history-block { border-top: 1px dashed #c7d7e8; padding-top: 8px; margin-top: 8px; }
+.history-date { color: var(--primary); font-size: 13px; font-weight: 700; }
 .status-badge { display: inline-block; padding: 4px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .status-inviting { background: #eaf3ff; color: #1f4f8b; }
 .status-pending { background: #fff7e6; color: #a15c00; }
@@ -110,5 +115,9 @@ button:hover { filter: brightness(1.05); }
 .invite-popup .popup-card { background: linear-gradient(135deg, var(--primary), var(--accent)); color: white; border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 20px rgba(0,0,0,.2); display: flex; flex-direction: column; gap: 6px; }
 .popup-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .invitee-patient { font-size: 18px; font-weight: 700; color: var(--primary); }
+.confirm-modal { position: fixed; inset: 0; background: rgba(18, 33, 56, 0.36); display: flex; align-items: center; justify-content: center; z-index: 2000; }
+.confirm-card { width: min(420px, calc(100vw - 32px)); background: white; border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 12px 32px rgba(12, 35, 64, 0.18); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.ghost-btn { background: white; color: var(--primary); border: 1px solid var(--border); }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .field-grid { grid-template-columns: 1fr; } .task-board { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .field-grid { grid-template-columns: 1fr; } }
