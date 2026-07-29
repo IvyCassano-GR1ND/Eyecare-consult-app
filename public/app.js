@@ -427,6 +427,13 @@ function getStageTitle(consultation, stage, withSuffix = true) {
   return withSuffix ? `第${num}轮会诊申请单` : `第${num}轮会诊申请`;
 }
 
+function getPatientDisplayName(consultation) {
+  const rawName = String(consultation.patientName || '').trim();
+  if (rawName) return rawName;
+  const id = String(consultation.id || '');
+  return id ? `患者${id.slice(-4)}` : '未命名患者';
+}
+
 function renderFirstProgress(consultation) {
   const target = getRoundOneTarget(consultation);
   const agreed = Number(consultation.agreedCount || 0);
@@ -479,7 +486,6 @@ function renderSecondRoundEditor(consultation) {
       <div class="section-title">第${confirmationRound}轮会诊时间地点确认单</div>
       ${needsAlert ? '<div class="round-change-alert">该患者会诊时间地点已有改动，请各位专家特别注意。</div>' : ''}
       <div class="field-grid">
-        <label>患者姓名<input name="patientName" value="${escapeHtml(consultation.patientName || '')}" /></label>
         <label>性别<input name="gender" value="${escapeHtml(consultation.gender || '')}" /></label>
         <label>年龄<input name="age" value="${escapeHtml(consultation.age || '')}" /></label>
         <label>会诊原因<textarea name="requestReason" rows="2">${escapeHtml(consultation.requestReason || '')}</textarea></label>
@@ -511,20 +517,17 @@ function renderInlineDetail(consultation, expanded) {
   return `
     <div class="inline-detail-wrap ${expanded ? 'expanded' : 'collapsed'}">
       <div class="inline-detail-card">
-        <div class="section-title">第一轮会诊申请详情</div>
+        <div class="section-title">第${getApplicationRoundNumber(consultation)}轮会诊申请单</div>
         <div class="inline-detail-grid">
-          <div class="detail-item"><strong>患者姓名</strong><span>${escapeHtml(consultation.patientName || '—')}</span></div>
-          <div class="detail-item"><strong>年龄/性别</strong><span>${escapeHtml(String(consultation.age || '—'))} / ${escapeHtml(consultation.gender || '—')}</span></div>
-          <div class="detail-item"><strong>科室</strong><span>${escapeHtml(consultation.department || '—')}</span></div>
-          <div class="detail-item"><strong>拟诊/现病史</strong><span>${escapeHtml(consultation.diagnosis || '—')}</span></div>
-          <div class="detail-item"><strong>既往史</strong><span>${escapeHtml(consultation.history || '—')}</span></div>
-          <div class="detail-item"><strong>家族史</strong><span>${escapeHtml(consultation.familyHistory || '—')}</span></div>
-          <div class="detail-item"><strong>会诊原因</strong><span>${escapeHtml(consultation.requestReason || '—')}</span></div>
+          <div class="detail-item"><strong>性别</strong><span>${escapeHtml(consultation.gender || '—')}</span></div>
+          <div class="detail-item"><strong>年龄</strong><span>${escapeHtml(String(consultation.age || '—'))}</span></div>
+          <div class="detail-item detail-item-wide"><strong>会诊原因</strong><span>${escapeHtml(consultation.requestReason || '—')}</span></div>
           <div class="detail-item"><strong>科室要求</strong><span>${(consultation.requiredDepartments || []).map((item) => `${escapeHtml(item.department)} ${Number(item.count || 0)}名`).join('；') || '—'}</span></div>
           <div class="detail-item"><strong>指定专家</strong><span>${(consultation.requiredExpertRefs || []).map((expert) => `${escapeHtml(expert.name)}(${escapeHtml(expert.id)})`).join('；') || '无'}</span></div>
-          <div class="detail-item detail-item-wide"><strong>患者检查信息</strong><span>${getPatientInfoDisplay(consultation)}</span></div>
         </div>
         <div class="section-title">第${getConfirmationRoundNumber(consultation)}轮确认单</div>
+        <div class="consult-meta">性别：${escapeHtml(secondForm.gender || consultation.gender || '未填写')} ｜ 年龄：${escapeHtml(String(secondForm.age || consultation.age || '未填写'))}</div>
+        <div class="consult-meta">会诊原因：${escapeHtml(secondForm.requestReason || consultation.requestReason || '未填写')}</div>
         <div class="consult-meta">会诊时间：${escapeHtml(secondForm.consultationTime || '未填写')} ｜ 地点：${escapeHtml(secondForm.consultationLocation || '未填写')}</div>
         <div class="consult-meta">邀请专家：${(secondForm.inviteExperts || []).map((row) => `${escapeHtml(row.department || '')}-${escapeHtml(row.name || '')}`).join('；') || '未填写'}</div>
       </div>
@@ -541,8 +544,9 @@ function renderSponsorConsultations(consultations) {
       <div class="consult-card sponsor-patient-card">
         <button type="button" class="patient-list-row" data-open-detail="${consultation.id}">
           <div class="patient-list-main">
-            <div class="consult-patient">${escapeHtml(consultation.patientName || '')}</div>
-            <div class="consult-meta">${escapeHtml(consultation.diagnosis || '待补充')} · ${escapeHtml(consultation.requestReason || '会诊申请')}</div>
+            <div class="consult-patient">${escapeHtml(getPatientDisplayName(consultation))}</div>
+            <div class="consult-meta">性别 ${escapeHtml(consultation.gender || '—')} · 年龄 ${escapeHtml(String(consultation.age || '—'))}</div>
+            <div class="consult-meta">会诊原因：${escapeHtml(consultation.requestReason || '会诊申请')}</div>
             <div class="consult-meta">第${getApplicationRoundNumber(consultation)}轮申请</div>
           </div>
           <div class="patient-list-side">
@@ -678,7 +682,7 @@ function renderInviteeView(consultations) {
     const round2 = getRoundStatusForExpert(consultation, resolvedExpertId, 'round2');
     return `
       <div class="task-item">
-        <strong>${escapeHtml(consultation.patientName || '')}</strong>
+        <strong>${escapeHtml(getPatientDisplayName(consultation))}</strong>
         <div class="consult-meta">第${getApplicationRoundNumber(consultation)}轮申请：${round1}</div>
         <div class="consult-meta">第${getConfirmationRoundNumber(consultation)}轮确认：${round2}</div>
       </div>
@@ -693,7 +697,7 @@ function renderInviteeView(consultations) {
     const round2 = getRoundStatusForExpert(consultation, resolvedExpertId, 'round2');
     return `
       <div class="task-item invitee-record-item">
-        <strong>${escapeHtml(consultation.patientName || '')}</strong>
+        <strong>${escapeHtml(getPatientDisplayName(consultation))}</strong>
         <div class="consult-meta">第${getApplicationRoundNumber(consultation)}轮申请：${round1}</div>
         <div class="consult-meta">第${getConfirmationRoundNumber(consultation)}轮确认：${round2}</div>
         <div class="consult-meta">回复日期：${escapeHtml(formatDateKey(item.respondedAt))}</div>
@@ -720,7 +724,7 @@ function renderInviteeView(consultations) {
     return `
       <div class="pending-entry-wrap">
         <button type="button" class="pending-entry-card ${isActive ? 'active' : ''}" data-select-invitee-entry="${entry.id}">
-          <strong>${escapeHtml(entry.consultation.patientName || '')}</strong>
+          <strong>${escapeHtml(getPatientDisplayName(entry.consultation))}</strong>
           <div class="consult-meta">${getStageTitle(entry.consultation, entry.stage, true)}</div>
           <div class="consult-meta">${escapeHtml(entry.note || '待回复')}</div>
         </button>
@@ -737,7 +741,7 @@ function renderInviteeView(consultations) {
       popup.innerHTML = `
         <div class="popup-card">
           <div class="popup-title">院内会诊通知</div>
-          <strong>${escapeHtml(entry.consultation.patientName || '')}</strong>
+          <strong>${escapeHtml(getPatientDisplayName(entry.consultation))}</strong>
           <div>${getStageTitle(entry.consultation, entry.stage, true)}，请及时回复</div>
         </div>
       `;
@@ -820,28 +824,13 @@ function fillReportInputs(form, key, report) {
 function fillReapplyForm(consultation) {
   const form = byId('consultationForm');
   if (!form) return;
-  const info = consultation.patientInfo || {};
-  form.patientName.value = consultation.patientName || '';
-  form.age.value = consultation.age || '';
-  form.gender.value = consultation.gender || '';
-  form.department.value = consultation.department || '';
-  form.diagnosis.value = consultation.diagnosis || '';
-  form.history.value = consultation.history || '';
-  form.familyHistory.value = consultation.familyHistory || '';
-  form.requestReason.value = consultation.requestReason || '';
-  form.visualAcuityL.value = info.visualAcuity?.L || '';
-  form.visualAcuityR.value = info.visualAcuity?.R || '';
-  form.intraocularPressureL.value = info.intraocularPressure?.L || '';
-  form.intraocularPressureR.value = info.intraocularPressure?.R || '';
-  form.visualFieldL.value = info.visualField?.L || '';
-  form.visualFieldR.value = info.visualField?.R || '';
-  form.axialLengthL.value = info.axialLength?.L || '';
-  form.axialLengthR.value = info.axialLength?.R || '';
-  form.slitLampL.value = info.slitLamp?.L || '';
-  form.slitLampR.value = info.slitLamp?.R || '';
-  form.fundusExamL.value = info.fundusExam?.L || '';
-  form.fundusExamR.value = info.fundusExam?.R || '';
-  form.additionalNote.value = info.additionalNote || '';
+  const setValue = (name, value) => {
+    const field = form.querySelector(`[name="${name}"]`);
+    if (field) field.value = value;
+  };
+  setValue('age', consultation.age || '');
+  setValue('gender', consultation.gender || '');
+  setValue('requestReason', consultation.requestReason || '');
 
   const rowsContainer = byId('departmentRows');
   if (rowsContainer) {
@@ -871,11 +860,8 @@ function fillReapplyForm(consultation) {
   if (expertInput) {
     expertInput.value = (consultation.requiredExpertNames || []).join('；');
   }
-
-  fillReportInputs(form, 'octReport', info.octReport || null);
-  fillReportInputs(form, 'ultrasoundReport', info.ultrasoundReport || null);
   state.reapplyConsultationId = consultation.id;
-  state.reapplyPatientName = consultation.patientName || '';
+  state.reapplyPatientName = getPatientDisplayName(consultation);
   const submitBtn = form.querySelector('button[type="submit"]');
   if (submitBtn) submitBtn.textContent = `提交第${Number(consultation.roundOneCycle || 1) + 1}轮申请`;
 }
@@ -890,6 +876,7 @@ function collectRoundOnePayload(form) {
   body.requiredDepartments = requiredDepartments;
   body.requiredExpertNames = requiredExpertNames;
   body.requiredExperts = [];
+  body.patientName = body.patientName || '';
   delete body.requiredExpertInput;
   return body;
 }
@@ -949,7 +936,6 @@ async function submitSecondRoundForm(form) {
   }
   const fd = new FormData(form);
   const body = {
-    patientName: fd.get('patientName') || '',
     gender: fd.get('gender') || '',
     age: Number(fd.get('age') || 0),
     requestReason: fd.get('requestReason') || '',

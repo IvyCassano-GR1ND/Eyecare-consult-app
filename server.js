@@ -505,6 +505,7 @@ function evaluateSecondRoundState(consultation) {
     second.message = `第${confirmationRound}轮存在拒绝，需发起第${nextApplicationRound}轮申请`;
     consultation.status = 'round2_rejected';
     consultation.message = `第${confirmationRound}轮有拒绝，待第${nextApplicationRound}轮申请`;
+    consultation.archivedAt = null;
     return;
   }
 
@@ -513,6 +514,7 @@ function evaluateSecondRoundState(consultation) {
     second.message = `第${confirmationRound}轮全部同意，已归档`;
     consultation.status = 'archived';
     consultation.archived = true;
+    consultation.archivedAt = consultation.archivedAt || Date.now();
     consultation.message = `第${confirmationRound}轮全部同意，患者已归档`;
     return;
   }
@@ -521,6 +523,7 @@ function evaluateSecondRoundState(consultation) {
     second.status = 'inviting';
     second.message = `第${confirmationRound}轮时间地点确认进行中`;
     consultation.status = 'round2_inviting';
+    consultation.archivedAt = null;
     consultation.message = `第${confirmationRound}轮时间地点确认进行中`;
   }
 }
@@ -634,7 +637,6 @@ function applySecondRoundResponse(consultation, expertId, status, now = Date.now
 }
 
 function buildRoundOnePayload(body) {
-  const patientInfo = normalizePatientInfo(body);
   const requiredDepartments = Array.isArray(body.requiredDepartments) && body.requiredDepartments.length
     ? body.requiredDepartments
     : [
@@ -643,30 +645,53 @@ function buildRoundOnePayload(body) {
       { department: '角膜病', count: 1 }
     ];
 
+  const age = Number(body.age || 58);
+  const gender = String(body.gender || '').trim();
+  const requestReason = String(body.requestReason || '请协助制定手术方案').trim();
+  const requestedDoctorCount = requiredDepartments.reduce((sum, row) => sum + Number(row.count || 0), 0) || Number(body.requestedDoctorCount || 3);
   return {
-    patientName: String(body.patientName || '张先生').trim(),
-    age: Number(body.age || 58),
-    gender: String(body.gender || '').trim(),
-    diagnosis: String(body.diagnosis || '复杂性视网膜病变').trim(),
-    history: String(body.history || '既往白内障手术').trim(),
-    familyHistory: String(body.familyHistory || '无').trim(),
-    requestReason: String(body.requestReason || '请协助制定手术方案').trim(),
-    requestedDoctorCount: Number(body.requestedDoctorCount || 3),
-    patientInfo,
+    patientName: String(body.patientName || '').trim(),
+    age,
+    gender,
+    diagnosis: '',
+    history: '',
+    familyHistory: '',
+    requestReason,
+    requestedDoctorCount,
+    patientInfo: {},
     requiredDepartments,
-    department: String(body.department || '眼底病').trim(),
+    department: requiredDepartments[0]?.department || '眼底病',
     requiredExperts: body.requiredExperts || [],
     requiredExpertNames: body.requiredExpertNames || [],
-    visualAcuity: eyeToText(patientInfo.visualAcuity),
-    intraocularPressure: eyeToText(patientInfo.intraocularPressure),
-    visualField: eyeToText(patientInfo.visualField),
-    axialLength: eyeToText(patientInfo.axialLength),
-    slitLamp: eyeToText(patientInfo.slitLamp),
-    fundusExam: eyeToText(patientInfo.fundusExam),
-    oct: patientInfo.octReport?.name || '',
-    ultrasound: patientInfo.ultrasoundReport?.name || '',
-    additionalNote: patientInfo.additionalNote || ''
+    visualAcuity: '',
+    intraocularPressure: '',
+    visualField: '',
+    axialLength: '',
+    slitLamp: '',
+    fundusExam: '',
+    oct: '',
+    ultrasound: '',
+    additionalNote: ''
   };
+}
+
+function getCompletedManagementRows(consultations) {
+  return (consultations || [])
+    .filter((consultation) => consultation.archived && consultation.secondRound && consultation.secondRound.status === 'completed')
+    .map((consultation) => {
+      const secondForm = consultation.secondRound?.form || {};
+      const participants = (consultation.secondRound?.invites || [])
+        .filter((invite) => invite.status === 'P')
+        .map((invite) => ({ name: invite.expertName, department: invite.department }));
+      return {
+        ...normalizeConsultation(consultation),
+        finalConsultationTime: secondForm.consultationTime || '',
+        finalConsultationLocation: secondForm.consultationLocation || '',
+        finalParticipants: participants,
+        archivedAt: consultation.archivedAt || 0
+      };
+    })
+    .sort((a, b) => Number(a.archivedAt || 0) - Number(b.archivedAt || 0));
 }
 
 function readBody(req) {
@@ -755,6 +780,17 @@ function handleRequest(req, res) {
     const scheduled = processScheduledSends(evaluated, now).consultations;
     saveConsultations(scheduled);
     sendJson(res, 200, scheduled.map((consultation) => normalizeConsultation(consultation)));
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/management/consultations') {
+    const experts = getExperts();
+    const now = Date.now();
+    const allConsultations = getConsultations();
+    const evaluated = allConsultations.map((consultation) => evaluateConsultation(consultation, experts, now, allConsultations));
+    const scheduled = processScheduledSends(evaluated, now).consultations;
+    saveConsultations(scheduled);
+    sendJson(res, 200, getCompletedManagementRows(scheduled));
     return;
   }
 
@@ -883,7 +919,6 @@ function handleRequest(req, res) {
       const confirmationRound = getConfirmationRoundNumber(consultation.roundOneCycle || 1);
       const updated = ensureSecondRound(JSON.parse(JSON.stringify(consultation)));
       updated.secondRound.form = {
-        patientName: body.patientName || updated.patientName,
         gender: body.gender || updated.gender,
         age: Number(body.age || updated.age || 0),
         requestReason: body.requestReason || updated.requestReason,
@@ -1012,6 +1047,11 @@ function handleRequest(req, res) {
 
   if (pathname === '/') {
     serveStatic(res, path.join(PUBLIC_DIR, 'index.html'));
+    return;
+  }
+
+  if (pathname === '/admin') {
+    serveStatic(res, path.join(PUBLIC_DIR, 'admin.html'));
     return;
   }
 

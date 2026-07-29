@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>会诊门诊信息管理端</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="hero">
+        <h1>会诊门诊信息管理端</h1>
+        <p>展示已完成会诊申请与时间地点确认的患者归档信息。</p>
+      </header>
+
+      <section class="panel login-card" id="adminLoginCard">
+        <h2>登录管理端</h2>
+        <input id="adminWorkId" placeholder="工号或手机号" value="admin" />
+        <input id="adminName" placeholder="姓名自动回填" readonly />
+        <input id="adminPassword" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="六位数字密码" value="123456" />
+        <button id="adminLoginBtn">登录</button>
+        <div id="adminNotice" class="notice"></div>
+        <a href="/" class="consult-link">返回申请/接收端</a>
+      </section>
+
+      <section class="panel hidden" id="adminApp">
+        <div class="section-title">已完成会诊归档列表</div>
+        <div id="adminUserBadge" class="current-user-badge"></div>
+        <div id="managementList" class="list-card"></div>
+      </section>
+    </div>
+
+    <script src="/admin.js"></script>
+  </body>
+</html>

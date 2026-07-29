@@ -25,6 +25,7 @@
         <input id="loginName" placeholder="姓名自动回填" readonly />
         <input id="password" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="六位数字密码" value="123456" />
         <button id="loginBtn">登录</button>
+        <a href="/admin.html" class="consult-link">进入会诊门诊信息管理端</a>
         <div class="small-note">试登录账号</div>
         <div id="loginExamples" class="login-examples"></div>
         <div id="loginNotice" class="notice"></div>
@@ -46,83 +47,22 @@
               <div class="section-title">院内会诊申请单</div>
               <form id="consultationForm" class="form-card">
                 <div class="field-grid">
-                  <label>患者姓名<input name="patientName" placeholder="请输入患者姓名" /></label>
-                  <label>年龄<input name="age" placeholder="如 58" /></label>
                   <label>性别<select name="gender"><option value="">请选择</option><option value="男">男</option><option value="女">女</option></select></label>
-                  <label>科室<input name="department" placeholder="如 眼底病" value="眼底病" /></label>
+                  <label>年龄<input name="age" placeholder="如 58" /></label>
                 </div>
                 <div class="field-grid">
-                  <label>拟诊/现病史<input name="diagnosis" placeholder="请输入主诉及现病史" /></label>
-                  <label>既往史<input name="history" placeholder="既往病史" /></label>
-                  <label>家族史<input name="familyHistory" placeholder="家族病史" /></label>
                   <label>会诊原因<textarea name="requestReason" rows="3" placeholder="请描述本次会诊需求"></textarea></label>
-                </div>
-                <div class="exam-grid">
-                  <div class="eye-exam-card">
-                    <div class="small-note">视力</div>
-                    <div class="eye-row"><span>L</span><input name="visualAcuityL" placeholder="左眼" /></div>
-                    <div class="eye-row"><span>R</span><input name="visualAcuityR" placeholder="右眼" /></div>
-                  </div>
-                  <div class="eye-exam-card">
-                    <div class="small-note">眼压</div>
-                    <div class="eye-row"><span>L</span><input name="intraocularPressureL" placeholder="左眼" /></div>
-                    <div class="eye-row"><span>R</span><input name="intraocularPressureR" placeholder="右眼" /></div>
-                  </div>
-                  <div class="eye-exam-card">
-                    <div class="small-note">视野</div>
-                    <div class="eye-row"><span>L</span><input name="visualFieldL" placeholder="左眼" /></div>
-                    <div class="eye-row"><span>R</span><input name="visualFieldR" placeholder="右眼" /></div>
-                  </div>
-                  <div class="eye-exam-card">
-                    <div class="small-note">眼轴</div>
-                    <div class="eye-row"><span>L</span><input name="axialLengthL" placeholder="左眼" /></div>
-                    <div class="eye-row"><span>R</span><input name="axialLengthR" placeholder="右眼" /></div>
-                  </div>
-                  <div class="eye-exam-card">
-                    <div class="small-note">裂隙灯</div>
-                    <div class="eye-row"><span>L</span><input name="slitLampL" placeholder="左眼" /></div>
-                    <div class="eye-row"><span>R</span><input name="slitLampR" placeholder="右眼" /></div>
-                  </div>
-                  <div class="eye-exam-card">
-                    <div class="small-note">前置镜/眼底</div>
-                    <div class="eye-row"><span>L</span><input name="fundusExamL" placeholder="左眼" /></div>
-                    <div class="eye-row"><span>R</span><input name="fundusExamR" placeholder="右眼" /></div>
-                  </div>
-                </div>
-                <div class="report-grid">
-                  <div class="report-upload-card" data-report-key="octReport">
-                    <input type="hidden" name="octReportName" />
-                    <input type="hidden" name="octReportOriginal" />
-                    <input type="hidden" name="octReportPreview" />
-                    <input type="file" accept="image/*" class="hidden" data-report-file="octReport" />
-                    <button type="button" class="report-upload-btn" data-report-trigger="octReport">上传检查报告（OCT）</button>
-                    <img class="report-preview hidden" data-report-preview="octReport" alt="OCT报告预览" />
-                  </div>
-                  <div class="report-upload-card" data-report-key="ultrasoundReport">
-                    <input type="hidden" name="ultrasoundReportName" />
-                    <input type="hidden" name="ultrasoundReportOriginal" />
-                    <input type="hidden" name="ultrasoundReportPreview" />
-                    <input type="file" accept="image/*" class="hidden" data-report-file="ultrasoundReport" />
-                    <button type="button" class="report-upload-btn" data-report-trigger="ultrasoundReport">上传检查报告（超声）</button>
-                    <img class="report-preview hidden" data-report-preview="ultrasoundReport" alt="超声报告预览" />
-                  </div>
-                </div>
-                <div class="field-grid">
-                  <label>补充说明<textarea name="additionalNote" rows="2" placeholder="可补充附件/特殊要求"></textarea></label>
+                  <label>指定专家（姓名）<input id="requiredExpertInput" name="requiredExpertInput" list="expertOptions" placeholder="如：周建军 或 周建军（眼底病）" /></label>
                 </div>
                 <div class="card">
                   <div class="row-head">
-                    <strong>会诊科室与人数</strong>
+                    <strong>需要医生数目与科室</strong>
                     <button type="button" id="addDepartmentRow">新增科室</button>
                   </div>
                   <div id="departmentRows"></div>
                 </div>
-                <div class="card">
-                  <label for="requiredExpertInput">指定专家（姓名）</label>
-                  <input id="requiredExpertInput" name="requiredExpertInput" list="expertOptions" placeholder="如：周建军 或 周建军（眼底病）" />
-                  <datalist id="expertOptions"></datalist>
-                  <div id="expertLinkTip" class="small-note">输入姓名后，系统会自动关联对应专家工号/ID。</div>
-                </div>
+                <datalist id="expertOptions"></datalist>
+                <div id="expertLinkTip" class="small-note">输入姓名后，系统会自动关联对应专家工号/ID。</div>
                 <button type="submit" class="submit-btn">提交会诊申请</button>
               </form>
             </div>
@@ -136,9 +76,9 @@
             <div class="section-card">
               <div class="section-title">流程说明</div>
               <ul class="process-list">
-                <li>第一轮填写患者资料并发起专家邀请</li>
-                <li>第一轮同意人数达标后，发起第二轮时间地点确认</li>
-                <li>第二轮全部同意归档；若有拒绝，需第三轮人工重发</li>
+                <li>会诊申请单仅填写：性别、年龄、会诊原因、科室人数、指定医生</li>
+                <li>时间地点确认单仅填写：性别、年龄、会诊原因、会诊时间、会诊地点</li>
+                <li>确认单参与专家由上一轮同意回执自动抓取</li>
               </ul>
             </div>
           </div>
