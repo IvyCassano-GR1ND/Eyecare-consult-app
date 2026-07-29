@@ -58,5 +58,15 @@
     "specialty": "超声乳化白内障",
     "schedule": "周五 13:00-16:00",
     "available": true
+  },
+  {
+    "id": "exp-007",
+    "name": "李树宁",
+    "department": "青光眼",
+    "title": "主任医师",
+    "level": "主任医师",
+    "specialty": "擅长各类眼科疾病的诊断和治疗，尤其在成人和儿童青光眼疾病的诊治领域，具有深厚的临床经验和专业造诣。",
+    "schedule": "亦庄院区眼科专家出诊，具体以门诊公布为准",
+    "available": true
   }
 ]

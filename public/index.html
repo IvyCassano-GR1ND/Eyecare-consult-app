@@ -57,21 +57,57 @@
                   <label>家族史<input name="familyHistory" placeholder="家族病史" /></label>
                   <label>会诊原因<textarea name="requestReason" rows="3" placeholder="请描述本次会诊需求"></textarea></label>
                 </div>
-                <div class="field-grid">
-                  <label>视力（L/R）<input name="visualAcuity" placeholder="L: 0.2 / R: 0.3" /></label>
-                  <label>眼压（L/R）<input name="intraocularPressure" placeholder="L: 16 / R: 15" /></label>
-                  <label>视野（L/R）<input name="visualField" placeholder="L: 正常 / R: 轻度缺损" /></label>
-                  <label>眼轴（L/R）<input name="axialLength" placeholder="L: 24.2 / R: 24.5" /></label>
+                <div class="exam-grid">
+                  <div class="eye-exam-card">
+                    <div class="small-note">视力</div>
+                    <div class="eye-row"><span>L</span><input name="visualAcuityL" placeholder="左眼" /></div>
+                    <div class="eye-row"><span>R</span><input name="visualAcuityR" placeholder="右眼" /></div>
+                  </div>
+                  <div class="eye-exam-card">
+                    <div class="small-note">眼压</div>
+                    <div class="eye-row"><span>L</span><input name="intraocularPressureL" placeholder="左眼" /></div>
+                    <div class="eye-row"><span>R</span><input name="intraocularPressureR" placeholder="右眼" /></div>
+                  </div>
+                  <div class="eye-exam-card">
+                    <div class="small-note">视野</div>
+                    <div class="eye-row"><span>L</span><input name="visualFieldL" placeholder="左眼" /></div>
+                    <div class="eye-row"><span>R</span><input name="visualFieldR" placeholder="右眼" /></div>
+                  </div>
+                  <div class="eye-exam-card">
+                    <div class="small-note">眼轴</div>
+                    <div class="eye-row"><span>L</span><input name="axialLengthL" placeholder="左眼" /></div>
+                    <div class="eye-row"><span>R</span><input name="axialLengthR" placeholder="右眼" /></div>
+                  </div>
+                  <div class="eye-exam-card">
+                    <div class="small-note">裂隙灯</div>
+                    <div class="eye-row"><span>L</span><input name="slitLampL" placeholder="左眼" /></div>
+                    <div class="eye-row"><span>R</span><input name="slitLampR" placeholder="右眼" /></div>
+                  </div>
+                  <div class="eye-exam-card">
+                    <div class="small-note">前置镜/眼底</div>
+                    <div class="eye-row"><span>L</span><input name="fundusExamL" placeholder="左眼" /></div>
+                    <div class="eye-row"><span>R</span><input name="fundusExamR" placeholder="右眼" /></div>
+                  </div>
+                </div>
+                <div class="report-grid">
+                  <div class="report-upload-card" data-report-key="octReport">
+                    <input type="hidden" name="octReportName" />
+                    <input type="hidden" name="octReportOriginal" />
+                    <input type="hidden" name="octReportPreview" />
+                    <input type="file" accept="image/*" class="hidden" data-report-file="octReport" />
+                    <button type="button" class="report-upload-btn" data-report-trigger="octReport">上传检查报告（OCT）</button>
+                    <img class="report-preview hidden" data-report-preview="octReport" alt="OCT报告预览" />
+                  </div>
+                  <div class="report-upload-card" data-report-key="ultrasoundReport">
+                    <input type="hidden" name="ultrasoundReportName" />
+                    <input type="hidden" name="ultrasoundReportOriginal" />
+                    <input type="hidden" name="ultrasoundReportPreview" />
+                    <input type="file" accept="image/*" class="hidden" data-report-file="ultrasoundReport" />
+                    <button type="button" class="report-upload-btn" data-report-trigger="ultrasoundReport">上传检查报告（超声）</button>
+                    <img class="report-preview hidden" data-report-preview="ultrasoundReport" alt="超声报告预览" />
+                  </div>
                 </div>
                 <div class="field-grid">
-                  <label>裂隙灯（L/R）<input name="slitLamp" placeholder="L: ... / R: ..." /></label>
-                  <label>前置镜/眼底（L/R）<input name="fundusExam" placeholder="L: ... / R: ..." /></label>
-                  <label>OCT（L/R）<input name="oct" placeholder="L: ... / R: ..." /></label>
-                  <label>超声（L/R）<input name="ultrasound" placeholder="L: ... / R: ..." /></label>
-                </div>
-                <div class="field-grid">
-                  <label>会诊时间<input name="consultationTime" value="2026-07-20 10:00" /></label>
-                  <label>会诊地点<input name="consultationLocation" value="门诊会诊室" /></label>
                   <label>补充说明<textarea name="additionalNote" rows="2" placeholder="可补充附件/特殊要求"></textarea></label>
                 </div>
                 <div class="card">
@@ -100,9 +136,9 @@
             <div class="section-card">
               <div class="section-title">流程说明</div>
               <ul class="process-list">
-                <li>按科室与人数自动生成邀请名单</li>
-                <li>同意人数达到目标后立即锁定并停止继续邀约</li>
-                <li>超时未回将转为 U，并触发补邀</li>
+                <li>第一轮填写患者资料并发起专家邀请</li>
+                <li>第一轮同意人数达标后，发起第二轮时间地点确认</li>
+                <li>第二轮全部同意归档；若有拒绝，需第三轮人工重发</li>
               </ul>
             </div>
           </div>
@@ -123,10 +159,6 @@
             <div id="inviteeSummary" class="summary-card"></div>
             <div id="inviteeReminderList" class="reminder-list"></div>
             <div class="task-board">
-              <div class="task-panel">
-                <div class="section-title">待办事项</div>
-                <div id="inviteeTodoList" class="task-list"></div>
-              </div>
               <div class="task-panel">
                 <div class="section-title">未处理患者</div>
                 <div id="inviteeList" class="list-card"></div>

@@ -14,6 +14,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const LOGIN_USERS = [
   { workId: 'admin', password: '123456', name: '会诊发起人', roleHint: 'sponsor' },
   { workId: '002831', password: '123456', name: '李树宁', roleHint: 'invitee' },
+  { workId: '002832', password: '123456', name: '李晓梅', roleHint: 'invitee' },
   { workId: '15129651327', password: '222555', name: '乔拉拉', roleHint: 'invitee' },
   { workId: '009102', password: '654321', name: '周建军', roleHint: 'invitee' },
   { workId: '13800138001', password: '135790', name: '王海燕', roleHint: 'invitee' },
@@ -30,6 +31,89 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml'
 };
 
+const BEIJING_TZ = 'Asia/Shanghai';
+
+function getBeijingParts(date = new Date()) {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BEIJING_TZ,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+  const parts = formatter.formatToParts(date).reduce((acc, item) => {
+    acc[item.type] = item.value;
+    return acc;
+  }, {});
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second)
+  };
+}
+
+function beijingTimeToUtcMs(year, month, day, hour, minute = 0, second = 0) {
+  return Date.UTC(year, month - 1, day, hour - 8, minute, second);
+}
+
+function shiftBeijingDate(year, month, day, daysToShift) {
+  const shiftedUtc = Date.UTC(year, month - 1, day + daysToShift, 0, 0, 0);
+  const shifted = new Date(shiftedUtc);
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate()
+  };
+}
+
+function getSlotStartUtcMs(nowMs = Date.now()) {
+  const current = getBeijingParts(new Date(nowMs));
+  if (current.hour >= 7 && current.hour < 12) {
+    return beijingTimeToUtcMs(current.year, current.month, current.day, 7);
+  }
+  if (current.hour >= 12 && current.hour < 19) {
+    return beijingTimeToUtcMs(current.year, current.month, current.day, 12);
+  }
+  if (current.hour >= 19) {
+    return beijingTimeToUtcMs(current.year, current.month, current.day, 19);
+  }
+  const previousDay = shiftBeijingDate(current.year, current.month, current.day, -1);
+  return beijingTimeToUtcMs(previousDay.year, previousDay.month, previousDay.day, 19);
+}
+
+function getNextSlotUtcMs(slotStartMs) {
+  const slot = getBeijingParts(new Date(slotStartMs));
+  if (slot.hour === 7) {
+    return beijingTimeToUtcMs(slot.year, slot.month, slot.day, 12);
+  }
+  if (slot.hour === 12) {
+    return beijingTimeToUtcMs(slot.year, slot.month, slot.day, 19);
+  }
+  const nextDay = shiftBeijingDate(slot.year, slot.month, slot.day, 1);
+  return beijingTimeToUtcMs(nextDay.year, nextDay.month, nextDay.day, 7);
+}
+
+function buildSendPlan(nowMs = Date.now()) {
+  const firstSlot = getSlotStartUtcMs(nowMs);
+  const secondSlot = getNextSlotUtcMs(firstSlot);
+  const thirdSlot = getNextSlotUtcMs(secondSlot);
+  return [
+    { slotAt: firstSlot, sentAt: nowMs },
+    { slotAt: secondSlot, sentAt: null },
+    { slotAt: thirdSlot, sentAt: null }
+  ];
+}
+
+function getSentCount(sendPlan) {
+  return (sendPlan || []).filter((item) => item && item.sentAt).length;
+}
+
 function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -42,7 +126,7 @@ function readJson(filePath, fallback) {
   }
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch (error) {
+  } catch (_error) {
     return fallback;
   }
 }
@@ -107,19 +191,57 @@ function saveConsultations(consultations) {
   writeJson(CONSULTATIONS_FILE, consultations);
 }
 
-function shouldCloseConsultation(agreedCount, targetCount) {
-  return agreedCount >= targetCount;
+function buildEyeData(body, key) {
+  return {
+    L: String(body[`${key}L`] || '').trim(),
+    R: String(body[`${key}R`] || '').trim()
+  };
 }
 
-function getNextRoundInviteCount(consultation) {
-  return Math.max(1, (consultation.rejectedCount || 0) + (consultation.timeoutCount || 0));
+function eyeToText(eye) {
+  if (!eye) return '';
+  const left = String(eye.L || '').trim();
+  const right = String(eye.R || '').trim();
+  if (!left && !right) return '';
+  return `L:${left || '未填'} / R:${right || '未填'}`;
 }
 
-function resolveRequiredExperts(consultation, experts) {
-  const requiredExperts = [];
-  const names = (consultation.requiredExpertNames || []).filter(Boolean);
-  names.forEach((input) => {
-    const normalized = input.trim();
+function normalizePatientInfo(body) {
+  const info = body.patientInfo || {};
+  const visualAcuity = info.visualAcuity && typeof info.visualAcuity === 'object' ? info.visualAcuity : buildEyeData(body, 'visualAcuity');
+  const intraocularPressure = info.intraocularPressure && typeof info.intraocularPressure === 'object' ? info.intraocularPressure : buildEyeData(body, 'intraocularPressure');
+  const visualField = info.visualField && typeof info.visualField === 'object' ? info.visualField : buildEyeData(body, 'visualField');
+  const axialLength = info.axialLength && typeof info.axialLength === 'object' ? info.axialLength : buildEyeData(body, 'axialLength');
+  const slitLamp = info.slitLamp && typeof info.slitLamp === 'object' ? info.slitLamp : buildEyeData(body, 'slitLamp');
+  const fundusExam = info.fundusExam && typeof info.fundusExam === 'object' ? info.fundusExam : buildEyeData(body, 'fundusExam');
+  const octReport = info.octReport || {
+    name: body.octReportName || '',
+    originalDataUrl: body.octReportOriginal || '',
+    previewDataUrl: body.octReportPreview || ''
+  };
+  const ultrasoundReport = info.ultrasoundReport || {
+    name: body.ultrasoundReportName || '',
+    originalDataUrl: body.ultrasoundReportOriginal || '',
+    previewDataUrl: body.ultrasoundReportPreview || ''
+  };
+  return {
+    visualAcuity,
+    intraocularPressure,
+    visualField,
+    axialLength,
+    slitLamp,
+    fundusExam,
+    octReport,
+    ultrasoundReport,
+    additionalNote: String(body.additionalNote || info.additionalNote || '').trim()
+  };
+}
+
+function resolveRequiredExpertsFromNames(names, experts) {
+  const resolved = [];
+  (names || []).forEach((rawInput) => {
+    const normalized = String(rawInput || '').trim();
+    if (!normalized) return;
     const baseName = normalized.replace(/\s*\([^)]*\)\s*$/, '').trim();
     const departmentHint = normalized.match(/\(([^)]+)\)/);
     const departmentFilter = departmentHint ? departmentHint[1].trim() : '';
@@ -128,137 +250,423 @@ function resolveRequiredExperts(consultation, experts) {
       const departmentMatch = !departmentFilter || expert.department.toLowerCase() === departmentFilter.toLowerCase();
       return nameMatch && departmentMatch;
     });
-    if (match) requiredExperts.push(match);
+    if (match && !resolved.some((item) => item.id === match.id)) {
+      resolved.push(match);
+    }
   });
-  return requiredExperts;
+  return resolved;
 }
 
-function buildInvitationCandidates(consultation, experts) {
-  const responded = new Set((consultation.invites || []).filter((invite) => ['P', 'M', 'U'].includes(invite.status)).map((invite) => invite.expertId));
-  const previousU = new Set((consultation.invites || []).filter((invite) => invite.status === 'U').map((invite) => invite.expertId));
-  const requiredIds = consultation.requiredExperts || [];
-  const requiredByName = resolveRequiredExperts(consultation, experts);
-  const pool = experts.filter((expert) => expert.available && !responded.has(expert.id));
-  const required = [
-    ...requiredByName,
-    ...requiredIds.map((id) => pool.find((expert) => expert.id === id)).filter(Boolean)
-  ];
-  const general = pool.filter((expert) => !requiredIds.includes(expert.id) && !previousU.has(expert.id) && !requiredByName.some((item) => item.id === expert.id));
-  return [...required, ...general];
+function hasPendingInvites(invites) {
+  return (invites || []).some((invite) => invite.status === 'pending');
 }
 
 function detectConflict(consultation, expert, consultations) {
+  if (!consultation.consultationTime) return false;
   return consultations.some((item) => item.id !== consultation.id && item.consultationTime === consultation.consultationTime && (item.invites || []).some((invite) => invite.expertId === expert.id));
 }
 
-function createInvites(consultation, experts, now, consultations) {
-  const candidates = buildInvitationCandidates(consultation, experts);
-  const targetCount = getTargetInviteCount(consultation);
+function buildRoundOneCandidates(consultation, experts) {
+  const rejectedHistory = new Set(consultation.rejectedExpertIds || []);
+  const currentCycle = Number(consultation.roundOneCycle || 1);
+  const alreadyInvited = new Set((consultation.invites || []).filter((invite) => Number(invite.cycle || 1) === currentCycle).map((invite) => invite.expertId));
+  const requiredExpertsByName = resolveRequiredExpertsFromNames(consultation.requiredExpertNames || [], experts);
+  const requiredExpertIds = consultation.requiredExperts || [];
+
+  const requiredDirect = [
+    ...requiredExpertsByName,
+    ...requiredExpertIds.map((id) => experts.find((expert) => expert.id === id)).filter(Boolean)
+  ].filter((value, index, arr) => arr.findIndex((item) => item.id === value.id) === index)
+    .filter((expert) => expert.available && !alreadyInvited.has(expert.id));
+
+  // If sponsor explicitly specifies experts, only send to those experts.
+  if (requiredDirect.length) {
+    return requiredDirect;
+  }
+
+  const pool = experts.filter((expert) => expert.available && !alreadyInvited.has(expert.id) && !rejectedHistory.has(expert.id));
+  const required = [
+    ...requiredExpertsByName,
+    ...requiredExpertIds.map((id) => pool.find((expert) => expert.id === id)).filter(Boolean)
+  ].filter((value, index, arr) => arr.findIndex((item) => item.id === value.id) === index);
+
+  const chosenIds = new Set();
+  const selected = [];
+  (consultation.requiredDepartments || []).forEach((row) => {
+    const department = String(row.department || '').trim();
+    const needCount = Math.max(0, Number(row.count || 0));
+    if (!department || !needCount) return;
+    const deptPool = pool.filter((expert) => expert.department === department && !chosenIds.has(expert.id));
+    deptPool.slice(0, needCount).forEach((expert) => {
+      selected.push(expert);
+      chosenIds.add(expert.id);
+    });
+  });
+
+  const fallback = pool.filter((expert) => !chosenIds.has(expert.id));
+  return [...selected, ...fallback];
+}
+
+function createRoundOneInvites(consultation, experts, now, consultations) {
+  const candidates = buildRoundOneCandidates(consultation, experts);
+  const explicitCount = (consultation.requiredExpertNames || []).filter(Boolean).length;
+  const targetCount = explicitCount > 0 ? explicitCount : getTargetInviteCount(consultation);
   const selected = candidates.slice(0, targetCount);
+  const roundOneCycle = Number(consultation.roundOneCycle || 1);
   return selected.map((expert, index) => ({
-    id: `${consultation.id}-invite-${Date.now()}-${index}`,
+    id: `${consultation.id}-r1-${roundOneCycle}-${now}-${index}`,
+    stage: 'round1',
+    cycle: roundOneCycle,
     expertId: expert.id,
     expertName: expert.name,
     department: expert.department,
     round: consultation.currentRound || 1,
     status: 'pending',
     sentAt: now,
-    reminderAt: now + 1000 * 60 * 60 * 5.5,
-    expiresAt: now + 1000 * 60 * 60 * 6,
+    reminderAt: null,
+    expiresAt: null,
     reminderSent: false,
-    note: '待回复',
+    note: '第1次发送，待回复',
     conflict: detectConflict(consultation, expert, consultations)
   }));
 }
 
-function evaluateConsultation(consultation, experts, now = Date.now(), consultations = []) {
-  const updated = JSON.parse(JSON.stringify(consultation));
-  const invites = updated.invites || [];
-  let agreedCount = 0;
-  let rejectedCount = 0;
-  let timeoutCount = 0;
+function recountRoundOne(consultation) {
+  const invites = consultation.invites || [];
+  consultation.agreedCount = invites.filter((invite) => invite.status === 'P').length;
+  consultation.rejectedCount = invites.filter((invite) => invite.status === 'M').length;
+  consultation.timeoutCount = invites.filter((invite) => invite.status === 'U').length;
+  consultation.rejectedExpertIds = Array.isArray(consultation.rejectedExpertIds) ? consultation.rejectedExpertIds : [];
+}
 
-  invites.forEach((invite) => {
-    if (invite.status === 'P') agreedCount += 1;
-    if (invite.status === 'M') rejectedCount += 1;
-    if (invite.status === 'U') timeoutCount += 1;
-    if (invite.status === 'pending' && now >= invite.expiresAt) {
-      invite.status = 'U';
-      invite.note = '超时未回';
-      timeoutCount += 1;
-    } else if (invite.status === 'pending' && !invite.reminderSent && now >= invite.reminderAt) {
-      invite.reminderSent = true;
-      invite.note = '即将超时';
-    }
-  });
+function getApplicationRoundNumber(cycle) {
+  return Math.max(1, Number(cycle || 1) * 2 - 1);
+}
 
-  updated.agreedCount = agreedCount;
-  updated.rejectedCount = rejectedCount;
-  updated.timeoutCount = timeoutCount;
-  updated.invites = invites;
+function getConfirmationRoundNumber(cycle) {
+  return Math.max(2, Number(cycle || 1) * 2);
+}
 
-  if (shouldCloseConsultation(updated.agreedCount, getTargetInviteCount(updated))) {
-    updated.status = 'completed';
-    updated.message = '会诊目标已完成，无需再邀请';
-    updated.invites = updated.invites.map((invite) => (invite.status === 'pending' ? { ...invite, status: 'cancelled', note: '已撤销' } : invite));
-    return updated;
+function createSecondRoundInvites(consultation, experts, rows, now) {
+  const normalizedRows = (rows || []).map((row) => ({
+    department: String(row.department || '').trim(),
+    name: String(row.name || '').trim()
+  })).filter((row) => row.name);
+  let recipients = (consultation.invites || []).filter((invite) => invite.status === 'P').map((invite) => ({
+    id: invite.expertId,
+    name: invite.expertName,
+    department: invite.department
+  }));
+
+  if (!recipients.length && normalizedRows.length) {
+    recipients = normalizedRows.map((row) => {
+      const match = experts.find((expert) => expert.name === row.name && (!row.department || expert.department === row.department));
+      return match || null;
+    }).filter(Boolean);
   }
 
-  const pendingCount = updated.invites.filter((invite) => invite.status === 'pending').length;
-  const nextRoundCount = getNextRoundInviteCount(updated);
-  if (pendingCount === 0 && updated.currentRound < updated.maxRounds && (updated.rejectedCount + updated.timeoutCount) > 0) {
-    const candidates = buildInvitationCandidates(updated, experts);
-    const selected = candidates.filter((expert) => !updated.invites.some((invite) => invite.expertId === expert.id)).slice(0, nextRoundCount);
-    if (selected.length) {
-      const newInvites = selected.map((expert, index) => ({
-        id: `${updated.id}-invite-${Date.now()}-${index}`,
+  recipients = recipients.filter((value, index, arr) => arr.findIndex((item) => item.id === value.id) === index);
+
+  const cycle = Number(consultation.roundOneCycle || 1);
+  return recipients.map((expert, index) => ({
+    id: `${consultation.id}-r2-${cycle}-${now}-${index}`,
+    stage: 'round2',
+    cycle,
+    expertId: expert.id,
+    expertName: expert.name,
+    department: expert.department,
+    status: 'pending',
+    sentAt: now,
+    note: '时间地点确认待回复'
+  }));
+}
+
+function createSupplementalRoundOneInvites(consultation, experts, now, consultations) {
+  const requiredDepartments = consultation.requiredDepartments || [];
+  if (!requiredDepartments.length) {
+    return [];
+  }
+
+  const rejectedHistory = new Set(consultation.rejectedExpertIds || []);
+  const occupied = new Set((consultation.invites || []).map((invite) => invite.expertId));
+  const additions = [];
+
+  requiredDepartments.forEach((row) => {
+    const department = String(row.department || '').trim();
+    const requiredCount = Math.max(0, Number(row.count || 0));
+    if (!department || !requiredCount) return;
+
+    const agreedInDept = (consultation.invites || []).filter((invite) => invite.department === department && invite.status === 'P').length;
+    const pendingInDept = (consultation.invites || []).filter((invite) => invite.department === department && invite.status === 'pending').length;
+    const shortage = requiredCount - agreedInDept - pendingInDept;
+    if (shortage <= 0) return;
+
+    const candidates = experts.filter((expert) => (
+      expert.available
+      && expert.department === department
+      && !occupied.has(expert.id)
+      && !rejectedHistory.has(expert.id)
+    ));
+
+    candidates.slice(0, shortage).forEach((expert, index) => {
+      occupied.add(expert.id);
+      additions.push({
+        id: `${consultation.id}-supp-${now}-${department}-${index}`,
+        stage: 'round1',
+        cycle: Number(consultation.roundOneCycle || 1),
         expertId: expert.id,
         expertName: expert.name,
         department: expert.department,
-        round: updated.currentRound + 1,
+        round: consultation.currentRound || 1,
         status: 'pending',
         sentAt: now,
-        reminderAt: now + 1000 * 60 * 60 * 5.5,
-        expiresAt: now + 1000 * 60 * 60 * 6,
+        reminderAt: null,
+        expiresAt: null,
         reminderSent: false,
-        note: '待回复',
-        conflict: detectConflict(updated, expert, consultations)
-      }));
-      updated.invites.push(...newInvites);
-      updated.currentRound += 1;
-      updated.status = 'inviting';
-      updated.message = '已触发补邀下一轮';
-    } else {
-      updated.status = 'fallback';
-      updated.message = '新邀请池不足，触发人工干预';
-    }
-  } else if (pendingCount === 0 && updated.currentRound >= updated.maxRounds && (updated.rejectedCount + updated.timeoutCount) > 0) {
-    updated.status = 'fallback';
-    updated.message = '已达到最大轮次，触发人工干预';
+        note: '有医生拒绝，自动递补待回复',
+        conflict: detectConflict(consultation, expert, consultations)
+      });
+    });
+  });
+
+  return additions;
+}
+
+function ensureSecondRound(consultation) {
+  const next = consultation;
+  if (!next.secondRound || typeof next.secondRound !== 'object') {
+    next.secondRound = {
+      cycle: 0,
+      status: 'idle',
+      form: null,
+      invites: [],
+      agreedCount: 0,
+      rejectedCount: 0,
+      targetCount: 0,
+      message: ''
+    };
+  }
+  if (!Array.isArray(next.secondRound.invites)) {
+    next.secondRound.invites = [];
+  }
+  if (!next.secondRound.cycle) {
+    next.secondRound.cycle = 0;
+  }
+  return next;
+}
+
+function evaluateRoundOneState(consultation) {
+  recountRoundOne(consultation);
+  const targetCount = getTargetInviteCount(consultation);
+  const cycle = Number(consultation.roundOneCycle || 1);
+  const appRound = getApplicationRoundNumber(cycle);
+  const confirmationRound = getConfirmationRoundNumber(cycle);
+
+  if (consultation.agreedCount >= targetCount) {
+    consultation.status = 'round1_pending_manual';
+    consultation.message = `第${appRound}轮已满足人数，待发起第${confirmationRound}轮时间地点确认`;
+    consultation.invites = (consultation.invites || []).map((invite) => (
+      invite.status === 'pending' ? { ...invite, status: 'cancelled', note: `第${appRound}轮已完成，取消待回执` } : invite
+    ));
+    recountRoundOne(consultation);
+    return;
   }
 
+  if (!hasPendingInvites(consultation.invites || [])) {
+    consultation.status = consultation.sendCount >= 3 ? 'round1_fallback' : 'round1_fallback';
+    consultation.message = `第${appRound}轮未达到目标人数，待人工处理或重新发起`;
+  }
+}
+
+function evaluateSecondRoundState(consultation) {
+  ensureSecondRound(consultation);
+  const second = consultation.secondRound;
+  const cycle = Number(consultation.roundOneCycle || 1);
+  const confirmationRound = getConfirmationRoundNumber(cycle);
+  const nextApplicationRound = confirmationRound + 1;
+
+  if (Number(second.cycle || 0) !== cycle || !Array.isArray(second.invites) || second.invites.length === 0) {
+    second.agreedCount = 0;
+    second.rejectedCount = 0;
+    second.targetCount = 0;
+    if (consultation.status === 'round1_pending_manual') {
+      second.status = 'idle';
+      second.message = `待发起第${confirmationRound}轮时间地点确认`;
+    }
+    return;
+  }
+
+  second.agreedCount = second.invites.filter((invite) => invite.status === 'P').length;
+  second.rejectedCount = second.invites.filter((invite) => invite.status === 'M').length;
+  second.targetCount = second.invites.length;
+
+  if (second.rejectedCount > 0) {
+    second.status = 'rejected';
+    second.message = `第${confirmationRound}轮存在拒绝，需发起第${nextApplicationRound}轮申请`;
+    consultation.status = 'round2_rejected';
+    consultation.message = `第${confirmationRound}轮有拒绝，待第${nextApplicationRound}轮申请`;
+    return;
+  }
+
+  if (second.targetCount > 0 && second.agreedCount >= second.targetCount) {
+    second.status = 'completed';
+    second.message = `第${confirmationRound}轮全部同意，已归档`;
+    consultation.status = 'archived';
+    consultation.archived = true;
+    consultation.message = `第${confirmationRound}轮全部同意，患者已归档`;
+    return;
+  }
+
+  if (second.targetCount > 0) {
+    second.status = 'inviting';
+    second.message = `第${confirmationRound}轮时间地点确认进行中`;
+    consultation.status = 'round2_inviting';
+    consultation.message = `第${confirmationRound}轮时间地点确认进行中`;
+  }
+}
+
+function ensureSendPlan(consultation, nowMs = Date.now()) {
+  const copied = consultation;
+  if (!Array.isArray(copied.sendPlan) || copied.sendPlan.length !== 3) {
+    copied.sendPlan = buildSendPlan(nowMs);
+  }
+  copied.sendCount = getSentCount(copied.sendPlan);
+  copied.maxSendCount = 3;
+  return copied;
+}
+
+function evaluateConsultation(consultation, experts, now = Date.now(), consultations = []) {
+  const updated = ensureSecondRound(ensureSendPlan(JSON.parse(JSON.stringify(consultation)), now));
+  evaluateRoundOneState(updated);
+
+  const targetCount = getTargetInviteCount(updated);
+  if (
+    updated.status === 'round1_fallback'
+    && updated.rejectedCount > 0
+    && updated.agreedCount < targetCount
+    && !hasPendingInvites(updated.invites || [])
+  ) {
+    const additions = createSupplementalRoundOneInvites(updated, experts || [], now, consultations || []);
+    if (additions.length) {
+      updated.invites = [...(updated.invites || []), ...additions];
+      updated.status = 'round1_inviting';
+      updated.message = '有医生拒绝，已按科室自动递补邀请';
+      updated.sendPlan = buildSendPlan(now);
+      updated.sendCount = 1;
+      evaluateRoundOneState(updated);
+    }
+  }
+
+  evaluateSecondRoundState(updated);
   return updated;
 }
 
-function applyInviteResponse(consultation, expertId, status, now = Date.now()) {
-  const updated = JSON.parse(JSON.stringify(consultation));
-  const invite = updated.invites.find((item) => item.expertId === expertId && item.status === 'pending');
+function processScheduledSends(consultations, nowMs = Date.now()) {
+  let changed = false;
+  const next = consultations.map((consultation) => {
+    const current = ensureSecondRound(ensureSendPlan(consultation, nowMs));
+    if (current.status !== 'round1_inviting') {
+      return current;
+    }
+
+    const pendingExists = hasPendingInvites(current.invites || []);
+    if (!pendingExists) {
+      evaluateRoundOneState(current);
+      return current;
+    }
+
+    for (const slot of current.sendPlan) {
+      if (!slot.sentAt && nowMs >= slot.slotAt && current.sendCount < 3) {
+        slot.sentAt = nowMs;
+        current.sendCount += 1;
+        current.invites = current.invites.map((invite) => (
+          invite.status === 'pending' ? { ...invite, note: `第${current.sendCount}次发送，待回复` } : invite
+        ));
+        current.message = `第一轮已完成第${current.sendCount}次发送，等待回执`;
+        changed = true;
+      }
+    }
+
+    if (current.sendCount >= 3 && hasPendingInvites(current.invites || [])) {
+      current.status = 'round1_fallback';
+      current.message = '第一轮已发送三次仍有未回复，待人工处理';
+      current.invites = current.invites.map((invite) => (
+        invite.status === 'pending' ? { ...invite, status: 'U', note: '已发送三次，未回复' } : invite
+      ));
+      recountRoundOne(current);
+      changed = true;
+    }
+
+    evaluateRoundOneState(current);
+    return current;
+  });
+  return { consultations: next, changed };
+}
+
+function applyRoundOneResponse(consultation, expertId, status, now = Date.now()) {
+  const updated = ensureSecondRound(ensureSendPlan(JSON.parse(JSON.stringify(consultation)), now));
+  const invite = (updated.invites || []).find((item) => item.expertId === expertId && item.status === 'pending');
   if (!invite) return updated;
 
   invite.status = status === 'P' ? 'P' : 'M';
   invite.note = status === 'P' ? '已同意' : '已拒绝';
   invite.respondedAt = now;
-  if (invite.status === 'P') {
-    updated.agreedCount += 1;
-  } else {
-    updated.rejectedCount += 1;
+  if (invite.status === 'M') {
+    const rejected = new Set(updated.rejectedExpertIds || []);
+    rejected.add(invite.expertId);
+    updated.rejectedExpertIds = [...rejected];
   }
-  if (shouldCloseConsultation(updated.agreedCount, getTargetInviteCount(updated))) {
-    updated.status = 'completed';
-    updated.message = '会诊目标已完成，无需再邀请';
-    updated.invites = updated.invites.map((item) => (item.status === 'pending' ? { ...item, status: 'cancelled', note: '已撤销' } : item));
-  }
+  evaluateRoundOneState(updated);
   return updated;
+}
+
+function applySecondRoundResponse(consultation, expertId, status, now = Date.now()) {
+  const updated = ensureSecondRound(JSON.parse(JSON.stringify(consultation)));
+  const second = updated.secondRound;
+  const invite = (second.invites || []).find((item) => item.expertId === expertId && item.status === 'pending');
+  if (!invite) return updated;
+
+  invite.status = status === 'P' ? 'P' : 'M';
+  invite.note = status === 'P' ? '第二轮已同意' : '第二轮已拒绝';
+  invite.respondedAt = now;
+  evaluateSecondRoundState(updated);
+  return updated;
+}
+
+function buildRoundOnePayload(body) {
+  const patientInfo = normalizePatientInfo(body);
+  const requiredDepartments = Array.isArray(body.requiredDepartments) && body.requiredDepartments.length
+    ? body.requiredDepartments
+    : [
+      { department: '眼底病', count: 1 },
+      { department: '青光眼', count: 1 },
+      { department: '角膜病', count: 1 }
+    ];
+
+  return {
+    patientName: String(body.patientName || '张先生').trim(),
+    age: Number(body.age || 58),
+    gender: String(body.gender || '').trim(),
+    diagnosis: String(body.diagnosis || '复杂性视网膜病变').trim(),
+    history: String(body.history || '既往白内障手术').trim(),
+    familyHistory: String(body.familyHistory || '无').trim(),
+    requestReason: String(body.requestReason || '请协助制定手术方案').trim(),
+    requestedDoctorCount: Number(body.requestedDoctorCount || 3),
+    patientInfo,
+    requiredDepartments,
+    department: String(body.department || '眼底病').trim(),
+    requiredExperts: body.requiredExperts || [],
+    requiredExpertNames: body.requiredExpertNames || [],
+    visualAcuity: eyeToText(patientInfo.visualAcuity),
+    intraocularPressure: eyeToText(patientInfo.intraocularPressure),
+    visualField: eyeToText(patientInfo.visualField),
+    axialLength: eyeToText(patientInfo.axialLength),
+    slitLamp: eyeToText(patientInfo.slitLamp),
+    fundusExam: eyeToText(patientInfo.fundusExam),
+    oct: patientInfo.octReport?.name || '',
+    ultrasound: patientInfo.ultrasoundReport?.name || '',
+    additionalNote: patientInfo.additionalNote || ''
+  };
 }
 
 function readBody(req) {
@@ -270,7 +678,7 @@ function readBody(req) {
     req.on('end', () => {
       try {
         resolve(data ? JSON.parse(data) : {});
-      } catch (error) {
+      } catch (_error) {
         resolve({});
       }
     });
@@ -341,9 +749,12 @@ function handleRequest(req, res) {
 
   if (req.method === 'GET' && pathname === '/api/consultations') {
     const experts = getExperts();
-    const consultations = getConsultations().map((consultation) => evaluateConsultation(consultation, experts, Date.now(), getConsultations()));
-    saveConsultations(consultations);
-    sendJson(res, 200, consultations.map((consultation) => normalizeConsultation(consultation)));
+    const now = Date.now();
+    const allConsultations = getConsultations();
+    const evaluated = allConsultations.map((consultation) => evaluateConsultation(consultation, experts, now, allConsultations));
+    const scheduled = processScheduledSends(evaluated, now).consultations;
+    saveConsultations(scheduled);
+    sendJson(res, 200, scheduled.map((consultation) => normalizeConsultation(consultation)));
     return;
   }
 
@@ -351,52 +762,150 @@ function handleRequest(req, res) {
     readBody(req).then((body) => {
       const experts = getExperts();
       const consultations = getConsultations();
+      const now = Date.now();
+      const roundOnePayload = buildRoundOnePayload(body);
       const newConsultation = {
-        id: `consult-${Date.now()}`,
-        patientName: body.patientName || '张先生',
-        age: body.age || 58,
-        diagnosis: body.diagnosis || '复杂性视网膜病变',
-        history: body.history || '既往白内障手术',
-        familyHistory: body.familyHistory || '无',
-        requestReason: body.requestReason || '请协助制定手术方案',
-        requestedDoctorCount: Number(body.requestedDoctorCount || 3),
-        patientInfo: {
-          visualAcuity: body.visualAcuity || '',
-          intraocularPressure: body.intraocularPressure || '',
-          visualField: body.visualField || '',
-          axialLength: body.axialLength || '',
-          slitLamp: body.slitLamp || '',
-          fundusExam: body.fundusExam || '',
-          oct: body.oct || '',
-          ultrasound: body.ultrasound || '',
-          additionalNote: body.additionalNote || ''
-        },
-        requiredDepartments: body.requiredDepartments || [
-          { department: '眼底病', count: 1 },
-          { department: '青光眼', count: 1 },
-          { department: '角膜病', count: 1 }
-        ],
-        consultationTime: body.consultationTime || '2026-07-20 10:00',
-        consultationLocation: body.consultationLocation || '门诊会诊室',
-        department: body.department || '眼底病',
-        requiredExperts: body.requiredExperts || [],
-        requiredExpertNames: body.requiredExpertNames || [],
+        id: `consult-${now}`,
+        ...roundOnePayload,
+        consultationTime: '',
+        consultationLocation: '',
         requiredExpertRefs: [],
-        status: 'inviting',
+        status: 'round1_inviting',
         currentRound: 1,
         maxRounds: Number(body.maxRounds || 2),
+        roundOneCycle: 1,
+        sendCount: 1,
+        maxSendCount: 3,
+        sendPlan: buildSendPlan(now),
+        rejectedExpertIds: [],
+        invites: [],
+        secondRound: {
+          cycle: 0,
+          status: 'idle',
+          form: null,
+          invites: [],
+          agreedCount: 0,
+          rejectedCount: 0,
+          targetCount: 0,
+          message: ''
+        },
         agreedCount: 0,
         rejectedCount: 0,
         timeoutCount: 0,
-        invites: [],
-        message: '已生成会诊单，正在发出初轮邀请'
+        message: '已生成第一轮会诊申请，正在发出邀请',
+        archived: false,
+        records: []
       };
-      newConsultation.requiredExpertRefs = resolveRequiredExperts(newConsultation, experts);
-      newConsultation.invites = createInvites(newConsultation, experts, Date.now(), consultations);
+      newConsultation.requiredExpertRefs = resolveRequiredExpertsFromNames(newConsultation.requiredExpertNames, experts);
+      newConsultation.invites = createRoundOneInvites(newConsultation, experts, now, consultations);
       consultations.push(newConsultation);
       saveConsultations(consultations);
       sendJson(res, 201, normalizeConsultation(newConsultation));
     }).catch(() => sendJson(res, 500, { ok: false, message: 'create consultation failed' }));
+    return;
+  }
+
+  if (req.method === 'POST' && pathname.startsWith('/api/consultations/') && pathname.endsWith('/reapply-round1')) {
+    readBody(req).then((body) => {
+      const consultationId = pathname.split('/')[3];
+      const experts = getExperts();
+      const consultations = getConsultations();
+      const consultation = consultations.find((item) => item.id === consultationId);
+      if (!consultation) {
+        sendJson(res, 404, { message: '会诊单不存在' });
+        return;
+      }
+      if (consultation.status !== 'round2_rejected') {
+        sendJson(res, 400, { ok: false, message: '仅可在时间地点确认轮拒绝后发起下一轮申请' });
+        return;
+      }
+      const now = Date.now();
+      const payload = buildRoundOnePayload(body);
+      const updated = {
+        ...consultation,
+        ...payload,
+        roundOneCycle: Number(consultation.roundOneCycle || 1) + 1,
+        status: 'round1_inviting',
+        currentRound: Number(consultation.currentRound || 1) + 1,
+        archived: false,
+        sendPlan: buildSendPlan(now),
+        sendCount: 1,
+        maxSendCount: 3,
+        rejectedExpertIds: [],
+        secondRound: {
+          cycle: 0,
+          status: 'idle',
+          form: null,
+          invites: [],
+          agreedCount: 0,
+          rejectedCount: 0,
+          targetCount: 0,
+          message: ''
+        },
+        message: `已发起第${Number(consultation.roundOneCycle || 1) + 1}轮第一阶段申请`
+      };
+      updated.requiredExpertRefs = resolveRequiredExpertsFromNames(updated.requiredExpertNames, experts);
+      updated.invites = createRoundOneInvites(updated, experts, now, consultations);
+      recountRoundOne(updated);
+
+      const index = consultations.findIndex((item) => item.id === consultationId);
+      consultations[index] = updated;
+      saveConsultations(consultations);
+      sendJson(res, 200, normalizeConsultation(updated));
+    }).catch(() => sendJson(res, 500, { ok: false, message: 'reapply round1 failed' }));
+    return;
+  }
+
+  if (req.method === 'POST' && pathname.startsWith('/api/consultations/') && pathname.endsWith('/second-round')) {
+    readBody(req).then((body) => {
+      const consultationId = pathname.split('/')[3];
+      const experts = getExperts();
+      const consultations = getConsultations();
+      const consultation = consultations.find((item) => item.id === consultationId);
+      if (!consultation) {
+        sendJson(res, 404, { message: '会诊单不存在' });
+        return;
+      }
+      if (consultation.status !== 'round1_pending_manual') {
+        sendJson(res, 400, { ok: false, message: '当前申请轮尚未达到发起时间地点确认条件' });
+        return;
+      }
+      const now = Date.now();
+      const rows = (consultation.invites || []).filter((invite) => invite.status === 'P').map((invite) => ({
+        department: invite.department,
+        name: invite.expertName
+      }));
+      const invites = createSecondRoundInvites(consultation, experts, rows, now);
+      if (!invites.length) {
+        sendJson(res, 400, { ok: false, message: '第二轮邀请专家不能为空' });
+        return;
+      }
+      const confirmationRound = getConfirmationRoundNumber(consultation.roundOneCycle || 1);
+      const updated = ensureSecondRound(JSON.parse(JSON.stringify(consultation)));
+      updated.secondRound.form = {
+        patientName: body.patientName || updated.patientName,
+        gender: body.gender || updated.gender,
+        age: Number(body.age || updated.age || 0),
+        requestReason: body.requestReason || updated.requestReason,
+        consultationTime: String(body.consultationTime || '').trim(),
+        consultationLocation: String(body.consultationLocation || '').trim(),
+        inviteExperts: rows
+      };
+      updated.secondRound.cycle = Number(updated.roundOneCycle || 1);
+      updated.secondRound.invites = invites;
+      updated.secondRound.targetCount = invites.length;
+      updated.secondRound.agreedCount = 0;
+      updated.secondRound.rejectedCount = 0;
+      updated.secondRound.status = 'inviting';
+      updated.secondRound.message = `第${confirmationRound}轮时间地点确认进行中`;
+      updated.status = 'round2_inviting';
+      updated.message = `第${confirmationRound}轮时间地点确认单已发出`;
+
+      const index = consultations.findIndex((item) => item.id === consultationId);
+      consultations[index] = updated;
+      saveConsultations(consultations);
+      sendJson(res, 200, normalizeConsultation(updated));
+    }).catch(() => sendJson(res, 500, { ok: false, message: 'create second round failed' }));
     return;
   }
 
@@ -426,7 +935,11 @@ function handleRequest(req, res) {
         sendJson(res, 404, { message: '会诊单不存在' });
         return;
       }
-      const updated = applyInviteResponse(consultation, body.expertId, body.status);
+      const stage = body.stage === 'round2' ? 'round2' : 'round1';
+      const status = body.status === 'P' ? 'P' : 'M';
+      const updated = stage === 'round2'
+        ? applySecondRoundResponse(consultation, body.expertId, status)
+        : applyRoundOneResponse(consultation, body.expertId, status);
       const index = consultations.findIndex((item) => item.id === consultationId);
       consultations[index] = updated;
       saveConsultations(consultations);
@@ -513,6 +1026,20 @@ function handleRequest(req, res) {
 
 function startServer() {
   const server = createServer();
+  setInterval(() => {
+    try {
+      const experts = getExperts();
+      const now = Date.now();
+      const allConsultations = getConsultations();
+      const evaluated = allConsultations.map((consultation) => evaluateConsultation(consultation, experts, now, allConsultations));
+      const scheduledResult = processScheduledSends(evaluated, now);
+      if (scheduledResult.changed) {
+        saveConsultations(scheduledResult.consultations);
+      }
+    } catch (error) {
+      console.error('scheduler failed', error);
+    }
+  }, 60 * 1000);
   server.listen(PORT, () => {
     console.log(`Eye consultation prototype running on http://localhost:${PORT}`);
   });
