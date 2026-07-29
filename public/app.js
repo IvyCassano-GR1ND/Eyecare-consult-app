@@ -535,32 +535,41 @@ function renderInlineDetail(consultation, expanded) {
 function renderSponsorConsultations(consultations) {
   const container = byId('consultationList');
   if (!container) return;
-  container.innerHTML = consultations.map((consultation) => `
-    <div class="consult-card">
-      <div class="consult-head">
-        <div>
-          <div class="consult-patient">${escapeHtml(consultation.patientName || '')}</div>
-          <div class="consult-meta">${escapeHtml(consultation.diagnosis || '待补充')} · ${escapeHtml(consultation.requestReason || '会诊申请')}</div>
-          <div class="consult-meta">第${getApplicationRoundNumber(consultation)}轮申请</div>
+  container.innerHTML = consultations.map((consultation) => {
+    const expanded = state.expandedConsultationId === consultation.id;
+    return `
+      <div class="consult-card sponsor-patient-card">
+        <button type="button" class="patient-list-row" data-open-detail="${consultation.id}">
+          <div class="patient-list-main">
+            <div class="consult-patient">${escapeHtml(consultation.patientName || '')}</div>
+            <div class="consult-meta">${escapeHtml(consultation.diagnosis || '待补充')} · ${escapeHtml(consultation.requestReason || '会诊申请')}</div>
+            <div class="consult-meta">第${getApplicationRoundNumber(consultation)}轮申请</div>
+          </div>
+          <div class="patient-list-side">
+            ${renderStatusBadge(consultation.status)}
+            <span class="consult-link">${expanded ? '收起' : '查看处理情况'}</span>
+          </div>
+        </button>
+        <div class="inline-detail-wrap ${expanded ? 'expanded' : 'collapsed'}">
+          <div class="inline-detail-card">
+            ${renderFirstProgress(consultation)}
+            ${renderSecondProgress(consultation)}
+            ${renderInviteStatusLines(consultation)}
+            <div class="consult-meta">${escapeHtml(consultation.message || '')}</div>
+            ${renderInlineDetail(consultation, true)}
+            ${renderSecondRoundEditor(consultation)}
+            <div class="consult-actions">
+              ${consultation.status === 'round1_pending_manual' ? `<button type="button" data-open-second-round="${consultation.id}">填写第${getConfirmationRoundNumber(consultation)}轮确认单</button>` : ''}
+              ${consultation.status === 'round2_rejected' ? `<button type="button" class="secondary-btn" data-open-reapply="${consultation.id}">第三轮申请（基于第一轮修改）</button>` : ''}
+              <button type="button" class="secondary-btn" data-print-consultation="${consultation.id}">打印</button>
+              <button type="button" class="secondary-btn" data-archive-consultation="${consultation.id}">${consultation.archived ? '取消归档' : '归档'}</button>
+              <button type="button" class="secondary-btn" data-record-consultation="${consultation.id}">新增记录</button>
+            </div>
+          </div>
         </div>
-        ${renderStatusBadge(consultation.status)}
       </div>
-      ${renderFirstProgress(consultation)}
-      ${renderSecondProgress(consultation)}
-      ${renderInviteStatusLines(consultation)}
-      <div class="consult-meta">${escapeHtml(consultation.message || '')}</div>
-      <div class="detail-link-row"><a href="#" class="consult-link" data-open-detail="${consultation.id}">查看 ${escapeHtml(consultation.patientName || '')} 详情</a></div>
-      ${renderInlineDetail(consultation, state.expandedConsultationId === consultation.id)}
-      ${renderSecondRoundEditor(consultation)}
-      <div class="consult-actions">
-        ${consultation.status === 'round1_pending_manual' ? `<button type="button" data-open-second-round="${consultation.id}">填写第${getConfirmationRoundNumber(consultation)}轮确认单</button>` : ''}
-        ${consultation.status === 'round2_rejected' ? `<button type="button" class="secondary-btn" data-open-reapply="${consultation.id}">第三轮申请（基于第一轮修改）</button>` : ''}
-        <button type="button" class="secondary-btn" data-print-consultation="${consultation.id}">打印</button>
-        <button type="button" class="secondary-btn" data-archive-consultation="${consultation.id}">${consultation.archived ? '取消归档' : '归档'}</button>
-        <button type="button" class="secondary-btn" data-record-consultation="${consultation.id}">新增记录</button>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 function buildInviteeEntries(consultations) {
@@ -606,13 +615,12 @@ function renderInviteeView(consultations) {
   const select = byId('inviteeSelect');
   const list = byId('inviteeList');
   const summary = byId('inviteeSummary');
-  const reminderList = byId('inviteeReminderList');
   const quickStats = byId('inviteeQuickStats');
   const handledList = byId('inviteeHandledList');
   const processedRecords = byId('inviteeProcessedRecords');
   const popup = byId('invitePopup');
   const currentUserBadge = byId('inviteeCurrentUser');
-  if (!select || !list || !summary || !reminderList || !quickStats || !handledList || !processedRecords || !popup || !currentUserBadge) return;
+  if (!select || !list || !summary || !quickStats || !handledList || !processedRecords || !popup || !currentUserBadge) return;
 
   currentUserBadge.textContent = `当前专家：${state.currentUser?.name || '未登录'}`;
   const allEntries = buildInviteeEntries(consultations);
@@ -622,7 +630,6 @@ function renderInviteeView(consultations) {
     select.innerHTML = '<option value="">暂无会诊记录</option>';
     list.innerHTML = '<div class="card">当前没有待处理会诊邀请。</div>';
     summary.innerHTML = '<div class="summary-card">暂无待处理邀请。</div>';
-    reminderList.innerHTML = '';
     quickStats.innerHTML = '<div class="quick-pill">今日无待回复</div>';
     handledList.innerHTML = '<div class="task-empty">暂无已处理事项。</div>';
     processedRecords.innerHTML = '<div class="task-empty">暂无今日处理记录。</div>';
@@ -665,14 +672,6 @@ function renderInviteeView(consultations) {
     <div class="quick-pill">已拒绝 ${stats.declined}</div>
   `;
 
-  const reminderEntries = pendingEntries.slice(0, 6).map((item) => `
-    <div class="reminder-item">
-      <strong>${escapeHtml(item.consultation.patientName || '')}</strong>
-      <div class="consult-meta">${getStageTitle(item.consultation, item.stage, false)} · ${escapeHtml(item.note || '待回复')}</div>
-    </div>
-  `).join('');
-  reminderList.innerHTML = reminderEntries || '<div class="reminder-item">暂无提醒事项。</div>';
-
   const expertConsultations = consultations.filter((consultation) => currentExpertEntries.some((entry) => entry.consultation.id === consultation.id));
   handledList.innerHTML = expertConsultations.length ? expertConsultations.map((consultation) => {
     const round1 = getRoundStatusForExpert(consultation, resolvedExpertId, 'round1');
@@ -702,38 +701,33 @@ function renderInviteeView(consultations) {
     `;
   }).join('') : '<div class="task-empty">暂无今日处理记录。</div>';
 
-  list.innerHTML = pendingEntries.length ? pendingEntries.map((entry) => `
-    <button type="button" class="pending-entry-card ${entry.id === current.id ? 'active' : ''}" data-select-invitee-entry="${entry.id}">
-      <strong>${escapeHtml(entry.consultation.patientName || '')}</strong>
-      <div class="consult-meta">${getStageTitle(entry.consultation, entry.stage, true)}</div>
-      <div class="consult-meta">${escapeHtml(entry.note || '待回复')}</div>
-    </button>
-  `).join('') : '<div class="task-empty">暂无待处理患者。</div>';
-
-  const detailCard = document.createElement('div');
-  detailCard.className = 'consult-card';
-  detailCard.innerHTML = `
-    <div class="consult-head">
-      <div>
-        <div class="invitee-patient">${escapeHtml(current.consultation.patientName || '')} ${escapeHtml(String(current.consultation.age || ''))}岁</div>
-        <div class="consult-meta">${getStageTitle(current.consultation, current.stage, true)}</div>
+  list.innerHTML = pendingEntries.length ? pendingEntries.map((entry) => {
+    const isActive = entry.id === current.id;
+    const detailMarkup = isActive ? `
+      <div class="invitee-entry-detail">
+        <div class="section-title">会诊申请单</div>
+        ${renderInlineDetail(entry.consultation, true)}
+        <div class="section-title">处理结果</div>
+        <div class="consult-meta">当前轮次：${getStageTitle(entry.consultation, entry.stage, true)} · ${escapeHtml(entry.note || '待回复')}</div>
+        <div class="consult-actions">
+          ${entry.status === 'pending' ? `
+            <button type="button" data-id="${entry.consultation.id}" data-expert="${entry.expertId}" data-status="P" data-stage="${entry.stage}">同意</button>
+            <button type="button" class="secondary-btn" data-id="${entry.consultation.id}" data-expert="${entry.expertId}" data-status="M" data-stage="${entry.stage}">拒绝</button>
+          ` : '<span class="task-empty">该单已处理，可在“今日处理记录”回看。</span>'}
+        </div>
       </div>
-      ${renderStatusBadge(current.consultation.status)}
-    </div>
-    <div class="consult-meta">会诊原因：${escapeHtml(current.consultation.requestReason || '待补充')}</div>
-    ${current.stage === 'round2'
-      ? `<div class="consult-meta">会诊时间：${escapeHtml(current.consultation.secondRound?.form?.consultationTime || '未填写')} ｜ 地点：${escapeHtml(current.consultation.secondRound?.form?.consultationLocation || '未填写')}</div>`
-      : `<div class="consult-meta">患者检查信息：${getPatientInfoDisplay(current.consultation)}</div>`}
-    <div class="detail-link-row"><a href="#" class="consult-link" data-open-detail="${current.consultation.id}">查看 ${escapeHtml(current.consultation.patientName || '')} 详情</a></div>
-    ${renderInlineDetail(current.consultation, state.expandedConsultationId === current.consultation.id)}
-    <div class="consult-actions">
-      ${current.status === 'pending' ? `
-      <button data-id="${current.consultation.id}" data-expert="${current.expertId}" data-status="P" data-stage="${current.stage}">同意</button>
-      <button data-id="${current.consultation.id}" data-expert="${current.expertId}" data-status="M" data-stage="${current.stage}">拒绝</button>
-      ` : '<span class="task-empty">该单已处理，可在“今日处理记录”回看。</span>'}
-    </div>
-  `;
-  list.appendChild(detailCard);
+    ` : '';
+    return `
+      <div class="pending-entry-wrap">
+        <button type="button" class="pending-entry-card ${isActive ? 'active' : ''}" data-select-invitee-entry="${entry.id}">
+          <strong>${escapeHtml(entry.consultation.patientName || '')}</strong>
+          <div class="consult-meta">${getStageTitle(entry.consultation, entry.stage, true)}</div>
+          <div class="consult-meta">${escapeHtml(entry.note || '待回复')}</div>
+        </button>
+        ${detailMarkup}
+      </div>
+    `;
+  }).join('') : '<div class="task-empty">暂无待处理患者。</div>';
 
   const pendingIds = new Set(currentExpertEntries.filter((item) => item.status === 'pending').map((item) => item.id));
   const newIds = [...pendingIds].filter((id) => !state.lastSeenInviteIds.has(id));

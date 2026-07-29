@@ -1,1 +1,147 @@
-[]
+[
+  {
+    "id": "consult-1785319787438",
+    "patientName": "lll",
+    "age": 58,
+    "gender": "男",
+    "diagnosis": "青光眼",
+    "history": "先天性青光眼",
+    "familyHistory": "母亲",
+    "requestReason": "手术",
+    "requestedDoctorCount": 3,
+    "patientInfo": {
+      "visualAcuity": {
+        "L": "0.5",
+        "R": "0.5"
+      },
+      "intraocularPressure": {
+        "L": "20",
+        "R": ""
+      },
+      "visualField": {
+        "L": "",
+        "R": ""
+      },
+      "axialLength": {
+        "L": "",
+        "R": ""
+      },
+      "slitLamp": {
+        "L": "",
+        "R": ""
+      },
+      "fundusExam": {
+        "L": "",
+        "R": ""
+      },
+      "octReport": {
+        "name": "",
+        "originalDataUrl": "",
+        "previewDataUrl": ""
+      },
+      "ultrasoundReport": {
+        "name": "",
+        "originalDataUrl": "",
+        "previewDataUrl": ""
+      },
+      "additionalNote": ""
+    },
+    "requiredDepartments": [
+      {
+        "department": "眼底病",
+        "count": 1
+      },
+      {
+        "department": "角膜病",
+        "count": 1
+      },
+      {
+        "department": "白内障",
+        "count": 1
+      }
+    ],
+    "department": "眼底病",
+    "requiredExperts": [],
+    "requiredExpertNames": [
+      "周建军 (眼底病)"
+    ],
+    "visualAcuity": "L:0.5 / R:0.5",
+    "intraocularPressure": "L:20 / R:未填",
+    "visualField": "",
+    "axialLength": "",
+    "slitLamp": "",
+    "fundusExam": "",
+    "oct": "",
+    "ultrasound": "",
+    "additionalNote": "",
+    "consultationTime": "",
+    "consultationLocation": "",
+    "requiredExpertRefs": [
+      {
+        "id": "exp-001",
+        "name": "周建军",
+        "department": "眼底病",
+        "title": "主任医师",
+        "level": "副主任医师",
+        "specialty": "糖尿病视网膜病变",
+        "schedule": "周一/周三 09:00-12:00",
+        "available": true
+      }
+    ],
+    "status": "round1_inviting",
+    "currentRound": 1,
+    "maxRounds": 2,
+    "roundOneCycle": 1,
+    "sendCount": 1,
+    "maxSendCount": 3,
+    "sendPlan": [
+      {
+        "slotAt": 1785297600000,
+        "sentAt": 1785319787438
+      },
+      {
+        "slotAt": 1785322800000,
+        "sentAt": null
+      },
+      {
+        "slotAt": 1785366000000,
+        "sentAt": null
+      }
+    ],
+    "rejectedExpertIds": [],
+    "invites": [
+      {
+        "id": "consult-1785319787438-r1-1-1785319787438-0",
+        "stage": "round1",
+        "cycle": 1,
+        "expertId": "exp-001",
+        "expertName": "周建军",
+        "department": "眼底病",
+        "round": 1,
+        "status": "pending",
+        "sentAt": 1785319787438,
+        "reminderAt": null,
+        "expiresAt": null,
+        "reminderSent": false,
+        "note": "第1次发送，待回复",
+        "conflict": false
+      }
+    ],
+    "secondRound": {
+      "cycle": 0,
+      "status": "idle",
+      "form": null,
+      "invites": [],
+      "agreedCount": 0,
+      "rejectedCount": 0,
+      "targetCount": 0,
+      "message": ""
+    },
+    "agreedCount": 0,
+    "rejectedCount": 0,
+    "timeoutCount": 0,
+    "message": "已生成第一轮会诊申请，正在发出邀请",
+    "archived": false,
+    "records": []
+  }
+]
