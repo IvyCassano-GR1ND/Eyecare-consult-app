@@ -11,6 +11,8 @@ services:
         value: 20
       - key: EYECONSULT_DATA_DIR
         value: /var/data
+      - key: EYECONSULT_RESET_TOKEN
+        value: 2026-08-01-reset-1
     disk:
       name: eyecare-data
       mountPath: /var/data

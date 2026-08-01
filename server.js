@@ -9,6 +9,7 @@ const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.EYECONSULT_DATA_DIR ? path.resolve(process.env.EYECONSULT_DATA_DIR) : path.join(__dirname, 'data');
 const CONSULTATIONS_FILE = path.join(DATA_DIR, 'consultations.json');
 const EXPERTS_FILE = path.join(DATA_DIR, 'experts.json');
+const RESET_STATE_FILE = path.join(DATA_DIR, '.reset-state.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const LOGIN_USERS = [
@@ -134,6 +135,27 @@ function readJson(filePath, fallback) {
 
 function writeJson(filePath, data) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+}
+
+function applyConsultationResetIfNeeded() {
+  ensureDataDir();
+  const resetToken = String(process.env.EYECONSULT_RESET_TOKEN || '').trim();
+  if (!resetToken) {
+    return false;
+  }
+
+  const resetState = readJson(RESET_STATE_FILE, {});
+  if (resetState.consultationsResetToken === resetToken) {
+    return false;
+  }
+
+  writeJson(CONSULTATIONS_FILE, []);
+  writeJson(RESET_STATE_FILE, {
+    ...resetState,
+    consultationsResetToken: resetToken,
+    consultationsResetAt: new Date().toISOString()
+  });
+  return true;
 }
 
 function seedExperts() {
@@ -1115,6 +1137,7 @@ function handleRequest(req, res) {
 }
 
 function startServer() {
+  const resetApplied = applyConsultationResetIfNeeded();
   const server = createServer();
   setInterval(() => {
     try {
@@ -1132,6 +1155,9 @@ function startServer() {
   }, 60 * 1000);
   server.listen(PORT, () => {
     console.log(`Eye consultation prototype running on http://localhost:${PORT}`);
+    if (resetApplied) {
+      console.log('Consultation data reset applied from EYECONSULT_RESET_TOKEN');
+    }
   });
   return server;
 }
