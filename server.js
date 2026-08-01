@@ -15,8 +15,9 @@ const LOGIN_USERS = [
   { workId: 'admin', password: '123456', name: '会诊发起人', roleHint: 'sponsor' },
   { workId: '002831', password: '123456', name: '李树宁', roleHint: 'invitee' },
   { workId: '002832', password: '123456', name: '李晓梅', roleHint: 'invitee' },
-  { workId: '15129651327', password: '222555', name: '乔拉拉', roleHint: 'invitee' },
   { workId: '009102', password: '654321', name: '周建军', roleHint: 'invitee' },
+  { workId: '009103', password: '654322', name: '陈志强', roleHint: 'invitee' },
+  { workId: '009104', password: '654323', name: '许沛然', roleHint: 'invitee' },
   { workId: '13800138001', password: '135790', name: '王海燕', roleHint: 'invitee' },
   { workId: 'doctor008', password: '888666', name: '冯雅琪', roleHint: 'invitee' }
 ];
@@ -266,38 +267,34 @@ function detectConflict(consultation, expert, consultations) {
   return consultations.some((item) => item.id !== consultation.id && item.consultationTime === consultation.consultationTime && (item.invites || []).some((invite) => invite.expertId === expert.id));
 }
 
-function buildRoundOneCandidates(consultation, experts) {
-  const rejectedHistory = new Set(consultation.rejectedExpertIds || []);
-  const currentCycle = Number(consultation.roundOneCycle || 1);
-  const alreadyInvited = new Set((consultation.invites || []).filter((invite) => Number(invite.cycle || 1) === currentCycle).map((invite) => invite.expertId));
+function getRequiredDirectExperts(consultation, experts, alreadyInvited = new Set()) {
   const requiredExpertsByName = resolveRequiredExpertsFromNames(consultation.requiredExpertNames || [], experts);
   const requiredExpertIds = consultation.requiredExperts || [];
-
-  const requiredDirect = [
+  return [
     ...requiredExpertsByName,
     ...requiredExpertIds.map((id) => experts.find((expert) => expert.id === id)).filter(Boolean)
   ].filter((value, index, arr) => arr.findIndex((item) => item.id === value.id) === index)
     .filter((expert) => expert.available && !alreadyInvited.has(expert.id));
+}
 
-  // If sponsor explicitly specifies experts, only send to those experts.
-  if (requiredDirect.length) {
-    return requiredDirect;
-  }
+function buildRoundOneCandidates(consultation, experts) {
+  const rejectedHistory = new Set(consultation.rejectedExpertIds || []);
+  const currentCycle = Number(consultation.roundOneCycle || 1);
+  const alreadyInvited = new Set((consultation.invites || []).filter((invite) => Number(invite.cycle || 1) === currentCycle).map((invite) => invite.expertId));
+  const requiredDirect = getRequiredDirectExperts(consultation, experts, alreadyInvited);
 
   const pool = experts.filter((expert) => expert.available && !alreadyInvited.has(expert.id) && !rejectedHistory.has(expert.id));
-  const required = [
-    ...requiredExpertsByName,
-    ...requiredExpertIds.map((id) => pool.find((expert) => expert.id === id)).filter(Boolean)
-  ].filter((value, index, arr) => arr.findIndex((item) => item.id === value.id) === index);
-
-  const chosenIds = new Set();
-  const selected = [];
+  const chosenIds = new Set(requiredDirect.map((expert) => expert.id));
+  const selected = [...requiredDirect];
   (consultation.requiredDepartments || []).forEach((row) => {
     const department = String(row.department || '').trim();
     const needCount = Math.max(0, Number(row.count || 0));
     if (!department || !needCount) return;
+    const alreadyCovered = selected.filter((expert) => expert.department === department).length;
+    const shortage = needCount - alreadyCovered;
+    if (shortage <= 0) return;
     const deptPool = pool.filter((expert) => expert.department === department && !chosenIds.has(expert.id));
-    deptPool.slice(0, needCount).forEach((expert) => {
+    deptPool.slice(0, shortage).forEach((expert) => {
       selected.push(expert);
       chosenIds.add(expert.id);
     });
@@ -309,8 +306,8 @@ function buildRoundOneCandidates(consultation, experts) {
 
 function createRoundOneInvites(consultation, experts, now, consultations) {
   const candidates = buildRoundOneCandidates(consultation, experts);
-  const explicitCount = (consultation.requiredExpertNames || []).filter(Boolean).length;
-  const targetCount = explicitCount > 0 ? explicitCount : getTargetInviteCount(consultation);
+  const explicitCount = getRequiredDirectExperts(consultation, experts).length;
+  const targetCount = Math.max(getTargetInviteCount(consultation), explicitCount);
   const selected = candidates.slice(0, targetCount);
   const roundOneCycle = Number(consultation.roundOneCycle || 1);
   return selected.map((expert, index) => ({
@@ -329,6 +326,53 @@ function createRoundOneInvites(consultation, experts, now, consultations) {
     note: '第1次发送，待回复',
     conflict: detectConflict(consultation, expert, consultations)
   }));
+}
+
+function createCoverageGapRoundOneInvites(consultation, experts, now, consultations) {
+  const currentCycle = Number(consultation.roundOneCycle || 1);
+  const currentRoundInvites = (consultation.invites || []).filter((invite) => invite.stage === 'round1' && Number(invite.cycle || 1) === currentCycle);
+  const occupied = new Set(currentRoundInvites.map((invite) => invite.expertId));
+  const rejectedHistory = new Set(consultation.rejectedExpertIds || []);
+  const additions = [];
+
+  (consultation.requiredDepartments || []).forEach((row) => {
+    const department = String(row.department || '').trim();
+    const requiredCount = Math.max(0, Number(row.count || 0));
+    if (!department || !requiredCount) return;
+
+    const invitedCount = currentRoundInvites.filter((invite) => invite.department === department).length;
+    const shortage = requiredCount - invitedCount;
+    if (shortage <= 0) return;
+
+    const candidates = experts.filter((expert) => (
+      expert.available
+      && expert.department === department
+      && !occupied.has(expert.id)
+      && !rejectedHistory.has(expert.id)
+    ));
+
+    candidates.slice(0, shortage).forEach((expert, index) => {
+      occupied.add(expert.id);
+      additions.push({
+        id: `${consultation.id}-gap-${currentCycle}-${now}-${department}-${index}`,
+        stage: 'round1',
+        cycle: currentCycle,
+        expertId: expert.id,
+        expertName: expert.name,
+        department: expert.department,
+        round: consultation.currentRound || 1,
+        status: 'pending',
+        sentAt: now,
+        reminderAt: null,
+        expiresAt: null,
+        reminderSent: false,
+        note: '补齐科室要求，待回复',
+        conflict: detectConflict(consultation, expert, consultations)
+      });
+    });
+  });
+
+  return additions;
 }
 
 function recountRoundOne(consultation) {
@@ -540,6 +584,12 @@ function ensureSendPlan(consultation, nowMs = Date.now()) {
 
 function evaluateConsultation(consultation, experts, now = Date.now(), consultations = []) {
   const updated = ensureSecondRound(ensureSendPlan(JSON.parse(JSON.stringify(consultation)), now));
+  const coverageAdditions = createCoverageGapRoundOneInvites(updated, experts || [], now, consultations || []);
+  if (coverageAdditions.length) {
+    updated.invites = [...(updated.invites || []), ...coverageAdditions];
+    updated.status = 'round1_inviting';
+    updated.message = '已补齐遗漏的科室邀请，等待回执';
+  }
   evaluateRoundOneState(updated);
 
   const targetCount = getTargetInviteCount(updated);
