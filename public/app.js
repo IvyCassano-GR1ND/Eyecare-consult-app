@@ -64,6 +64,19 @@ function getStatusMeta(status) {
   return map[normalized] || { label: status || '未知', className: 'status-unknown' };
 }
 
+function formatSendPlan(sendPlan) {
+  if (!Array.isArray(sendPlan) || !sendPlan.length) return '发送计划：07:00 / 12:00 / 19:00';
+  const parts = sendPlan.map((item) => {
+    const slotDate = new Date(Number(item.slotAt || 0));
+    const hour = Number.isNaN(slotDate.getTime()) ? '' : String(slotDate.getHours()).padStart(2, '0');
+    const minute = Number.isNaN(slotDate.getTime()) ? '' : String(slotDate.getMinutes()).padStart(2, '0');
+    const label = hour ? `${hour}:${minute}` : '计划时段';
+    const done = item.sentAt ? '已发送' : '待发送';
+    return `${label}${done === '已发送' ? '已发送' : '待发送'}`;
+  });
+  return `发送计划：${parts.join(' ｜ ')}`;
+}
+
 function renderStatusBadge(status) {
   const meta = getStatusMeta(status);
   return `<span class="status-badge ${meta.className}">${meta.label}</span>`;
@@ -526,6 +539,8 @@ function renderInlineDetail(consultation, expanded) {
           <div class="detail-item"><strong>指定专家</strong><span>${(consultation.requiredExpertRefs || []).map((expert) => `${escapeHtml(expert.name)}(${escapeHtml(expert.id)})`).join('；') || '无'}</span></div>
         </div>
         <div class="section-title">第${getConfirmationRoundNumber(consultation)}轮确认单</div>
+        <div class="consult-meta">${escapeHtml(formatSendPlan(consultation.sendPlan))}</div>
+        <div class="consult-meta">第一轮发送进度：${Number(consultation.sendCount || 0)} / ${Number(consultation.maxSendCount || 3)}</div>
         <div class="consult-meta">性别：${escapeHtml(secondForm.gender || consultation.gender || '未填写')} ｜ 年龄：${escapeHtml(String(secondForm.age || consultation.age || '未填写'))}</div>
         <div class="consult-meta">会诊原因：${escapeHtml(secondForm.requestReason || consultation.requestReason || '未填写')}</div>
         <div class="consult-meta">会诊时间：${escapeHtml(secondForm.consultationTime || '未填写')} ｜ 地点：${escapeHtml(secondForm.consultationLocation || '未填写')}</div>
@@ -648,7 +663,7 @@ function renderInviteeView(consultations) {
   const selectedExpertId = state.inviteeSelectedExpertId || select.value || experts[0].id;
   const resolvedExpertId = experts.some((item) => item.id === selectedExpertId) ? selectedExpertId : experts[0].id;
   const currentExpertEntries = userEntries.filter((item) => item.expertId === resolvedExpertId);
-  const pendingEntries = currentExpertEntries.filter((item) => item.status === 'pending' || item.note === '即将超时' || item.note === '超时未回');
+  const pendingEntries = currentExpertEntries.filter((item) => item.status === 'pending' || item.status === 'U' || item.note === '即将超时' || item.note === '超时未回');
   const fallbackEntry = pendingEntries[0] || currentExpertEntries[0];
   const selectedValue = state.inviteeSelectedEntryId || fallbackEntry.id;
   const current = pendingEntries.find((item) => item.id === selectedValue) || currentExpertEntries.find((item) => item.id === selectedValue) || fallbackEntry;
@@ -662,7 +677,7 @@ function renderInviteeView(consultations) {
     total: currentExpertEntries.length,
     accepted: currentExpertEntries.filter((item) => item.status === 'P').length,
     declined: currentExpertEntries.filter((item) => item.status === 'M').length,
-    pending: currentExpertEntries.filter((item) => item.status === 'pending').length
+    pending: currentExpertEntries.filter((item) => item.status === 'pending' || item.status === 'U').length
   };
   summary.innerHTML = `
     <div class="summary-card">
@@ -676,7 +691,8 @@ function renderInviteeView(consultations) {
     <div class="quick-pill">已拒绝 ${stats.declined}</div>
   `;
 
-  const expertConsultations = consultations.filter((consultation) => currentExpertEntries.some((entry) => entry.consultation.id === consultation.id));
+  const handledEntries = currentExpertEntries.filter((item) => item.status === 'P' || item.status === 'M');
+  const expertConsultations = consultations.filter((consultation) => handledEntries.some((entry) => entry.consultation.id === consultation.id));
   handledList.innerHTML = expertConsultations.length ? expertConsultations.map((consultation) => {
     const round1 = getRoundStatusForExpert(consultation, resolvedExpertId, 'round1');
     const round2 = getRoundStatusForExpert(consultation, resolvedExpertId, 'round2');
@@ -717,7 +733,9 @@ function renderInviteeView(consultations) {
           ${entry.status === 'pending' ? `
             <button type="button" data-id="${entry.consultation.id}" data-expert="${entry.expertId}" data-status="P" data-stage="${entry.stage}">同意</button>
             <button type="button" class="secondary-btn" data-id="${entry.consultation.id}" data-expert="${entry.expertId}" data-status="M" data-stage="${entry.stage}">拒绝</button>
-          ` : '<span class="task-empty">该单已处理，可在“今日处理记录”回看。</span>'}
+          ` : (entry.status === 'U'
+              ? '<span class="task-empty">该单已超时未回复（已发送三次），请联系申请端重新发起或人工处理。</span>'
+              : '<span class="task-empty">该单已处理，可在“今日处理记录”回看。</span>')}
         </div>
       </div>
     ` : '';

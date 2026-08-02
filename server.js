@@ -111,6 +111,12 @@ function getNextSlotUtcMs(slotStartMs) {
   return beijingTimeToUtcMs(nextDay.year, nextDay.month, nextDay.day, 7);
 }
 
+function getSlotLabel(slotAtMs) {
+  const slot = getBeijingParts(new Date(slotAtMs || Date.now()));
+  const hour = String(Number(slot.hour || 0)).padStart(2, '0');
+  return `${hour}:00`;
+}
+
 function buildSendPlan(nowMs = Date.now()) {
   const firstSlot = getSlotStartUtcMs(nowMs);
   const secondSlot = getNextSlotUtcMs(firstSlot);
@@ -515,6 +521,7 @@ function createRoundOneInvites(consultation, experts, now, consultations) {
   const targetCount = Math.max(getTargetInviteCount(consultation), explicitCount);
   const selected = candidates.slice(0, targetCount);
   const roundOneCycle = Number(consultation.roundOneCycle || 1);
+  const firstSlotLabel = getSlotLabel(consultation.sendPlan?.[0]?.slotAt);
   return selected.map((expert, index) => ({
     id: `${consultation.id}-r1-${roundOneCycle}-${now}-${index}`,
     stage: 'round1',
@@ -528,7 +535,7 @@ function createRoundOneInvites(consultation, experts, now, consultations) {
     reminderAt: null,
     expiresAt: null,
     reminderSent: false,
-    note: '第1次发送，待回复',
+    note: `第1次发送（${firstSlotLabel}），待回复`,
     conflict: detectConflict(consultation, expert, consultations)
   }));
 }
@@ -837,10 +844,11 @@ function processScheduledSends(consultations, nowMs = Date.now()) {
       if (!slot.sentAt && nowMs >= slot.slotAt && current.sendCount < 3) {
         slot.sentAt = nowMs;
         current.sendCount += 1;
+        const slotLabel = getSlotLabel(slot.slotAt);
         current.invites = current.invites.map((invite) => (
-          invite.status === 'pending' ? { ...invite, note: `第${current.sendCount}次发送，待回复` } : invite
+          invite.status === 'pending' ? { ...invite, note: `第${current.sendCount}次发送（${slotLabel}），待回复` } : invite
         ));
-        current.message = `第一轮已完成第${current.sendCount}次发送，等待回执`;
+        current.message = `第一轮已完成第${current.sendCount}次发送（${slotLabel}），等待回执`;
         changed = true;
       }
     }
