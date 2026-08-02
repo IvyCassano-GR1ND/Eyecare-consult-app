@@ -784,7 +784,10 @@ function renderViews() {
 }
 
 async function loadConsultations() {
-  const response = await fetch('/api/consultations');
+  const sponsorQuery = state.selectedRole === 'sponsor' && state.currentUser?.workId
+    ? `?sponsorWorkId=${encodeURIComponent(state.currentUser.workId)}`
+    : '';
+  const response = await fetch(`/api/consultations${sponsorQuery}`);
   const consultations = await response.json();
   state.consultations = consultations;
   renderViews();
@@ -909,6 +912,8 @@ async function createConsultation(event) {
   if (!await openConfirmModal(confirmText)) return;
 
   const body = collectRoundOnePayload(form);
+  body.sponsorWorkId = state.currentUser?.workId || '';
+  body.sponsorName = state.currentUser?.name || '';
   const endpoint = submitForReapply
     ? `/api/consultations/${state.reapplyConsultationId}/reapply-round1`
     : '/api/consultations';

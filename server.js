@@ -914,6 +914,8 @@ function buildRoundOnePayload(body) {
   const requestedDoctorCount = requiredDepartments.reduce((sum, row) => sum + Number(row.count || 0), 0) || Number(body.requestedDoctorCount || 3);
   return {
     patientName: String(body.patientName || '').trim(),
+    sponsorWorkId: String(body.sponsorWorkId || '').trim(),
+    sponsorName: String(body.sponsorName || '').trim(),
     age,
     gender,
     diagnosis: '',
@@ -1119,7 +1121,11 @@ function handleRequest(req, res) {
     const evaluated = allConsultations.map((consultation) => evaluateConsultation(consultation, experts, now, allConsultations));
     const scheduled = processScheduledSends(evaluated, now).consultations;
     saveConsultations(scheduled);
-    sendJson(res, 200, scheduled.map((consultation) => normalizeConsultation(consultation)));
+    const sponsorWorkId = String(parsedUrl.searchParams.get('sponsorWorkId') || '').trim();
+    const filtered = sponsorWorkId
+      ? scheduled.filter((consultation) => String(consultation.sponsorWorkId || '').trim() === sponsorWorkId)
+      : scheduled;
+    sendJson(res, 200, filtered.map((consultation) => normalizeConsultation(consultation)));
     return;
   }
 
