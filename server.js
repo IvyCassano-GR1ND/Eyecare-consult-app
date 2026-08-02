@@ -10,7 +10,17 @@ const DATA_DIR = process.env.EYECONSULT_DATA_DIR ? path.resolve(process.env.EYEC
 const CONSULTATIONS_FILE = path.join(DATA_DIR, 'consultations.json');
 const EXPERTS_FILE = path.join(DATA_DIR, 'experts.json');
 const RESET_STATE_FILE = path.join(DATA_DIR, '.reset-state.json');
+const WECHAT_BINDINGS_FILE = path.join(DATA_DIR, 'wechat-bindings.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const WECHAT_MINI_APP_ID = String(process.env.WECHAT_MINI_APP_ID || '').trim();
+const WECHAT_MINI_APP_SECRET = String(process.env.WECHAT_MINI_APP_SECRET || '').trim();
+const WECHAT_SUBSCRIBE_TEMPLATE_ID = String(process.env.WECHAT_SUBSCRIBE_TEMPLATE_ID || '').trim();
+const WECHAT_MINI_PAGE_PATH = String(process.env.WECHAT_MINI_PAGE_PATH || 'pages/invitee/index').trim();
+
+const wxAccessTokenCache = {
+  token: '',
+  expiresAt: 0
+};
 
 const LOGIN_USERS = [
   { workId: 'admin', password: '123456', name: '会诊发起人', roleHint: 'sponsor' },
@@ -184,8 +194,181 @@ function findLoginUser(workId) {
   return LOGIN_USERS.find((user) => user.workId === normalized);
 }
 
+function findLoginUserByName(name) {
+  const normalized = String(name || '').trim();
+  if (!normalized) return null;
+  return LOGIN_USERS.find((user) => user.name === normalized);
+}
+
 function getLoginHints() {
   return LOGIN_USERS.map((user) => ({ workId: user.workId, name: user.name, password: user.password, roleHint: user.roleHint }));
+}
+
+function getWechatBindings() {
+  ensureDataDir();
+  const list = readJson(WECHAT_BINDINGS_FILE, []);
+  if (!Array.isArray(list)) return [];
+  return list;
+}
+
+function saveWechatBindings(bindings) {
+  ensureDataDir();
+  writeJson(WECHAT_BINDINGS_FILE, bindings);
+}
+
+function getBindingByOpenId(openid) {
+  const normalized = String(openid || '').trim();
+  if (!normalized) return null;
+  return getWechatBindings().find((item) => item.openid === normalized) || null;
+}
+
+function upsertWechatBinding({ openid, workId, name, roleHint, templateId }) {
+  const normalizedOpenid = String(openid || '').trim();
+  const normalizedWorkId = String(workId || '').trim();
+  if (!normalizedOpenid || !normalizedWorkId) return null;
+
+  const bindings = getWechatBindings();
+  const existingIndex = bindings.findIndex((item) => item.openid === normalizedOpenid || item.workId === normalizedWorkId);
+  const next = {
+    openid: normalizedOpenid,
+    workId: normalizedWorkId,
+    name: String(name || '').trim(),
+    roleHint: String(roleHint || '').trim(),
+    templateId: String(templateId || '').trim(),
+    updatedAt: new Date().toISOString()
+  };
+
+  if (existingIndex >= 0) {
+    bindings[existingIndex] = { ...bindings[existingIndex], ...next };
+  } else {
+    bindings.push(next);
+  }
+  saveWechatBindings(bindings);
+  return next;
+}
+
+function hasWechatConfig() {
+  return Boolean(WECHAT_MINI_APP_ID && WECHAT_MINI_APP_SECRET);
+}
+
+async function getWxCode2Session(code) {
+  if (!hasWechatConfig()) {
+    throw new Error('未配置微信小程序 AppID/Secret');
+  }
+  const normalizedCode = String(code || '').trim();
+  if (!normalizedCode) {
+    throw new Error('缺少微信登录 code');
+  }
+
+  const url = `https://api.weixin.qq.com/sns/jscode2session?appid=${encodeURIComponent(WECHAT_MINI_APP_ID)}&secret=${encodeURIComponent(WECHAT_MINI_APP_SECRET)}&js_code=${encodeURIComponent(normalizedCode)}&grant_type=authorization_code`;
+  const response = await fetch(url);
+  const data = await response.json();
+  if (!response.ok || data.errcode) {
+    throw new Error(`微信登录失败: ${data.errmsg || response.statusText}`);
+  }
+  return data;
+}
+
+async function getWxAccessToken() {
+  if (!hasWechatConfig()) {
+    throw new Error('未配置微信小程序 AppID/Secret');
+  }
+  const now = Date.now();
+  if (wxAccessTokenCache.token && wxAccessTokenCache.expiresAt - now > 60 * 1000) {
+    return wxAccessTokenCache.token;
+  }
+
+  const tokenUrl = `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(WECHAT_MINI_APP_ID)}&secret=${encodeURIComponent(WECHAT_MINI_APP_SECRET)}`;
+  const response = await fetch(tokenUrl);
+  const data = await response.json();
+  if (!response.ok || data.errcode || !data.access_token) {
+    throw new Error(`获取微信 access_token 失败: ${data.errmsg || response.statusText}`);
+  }
+
+  wxAccessTokenCache.token = data.access_token;
+  wxAccessTokenCache.expiresAt = Date.now() + (Number(data.expires_in || 7200) * 1000);
+  return wxAccessTokenCache.token;
+}
+
+function getInviteAlertPayload(consultation, invite) {
+  const patientName = String(consultation.patientName || '').trim() || `患者${String(consultation.id || '').slice(-4)}`;
+  const stageText = invite.stage === 'round2' ? '时间地点确认' : '会诊申请';
+  const reason = String(consultation.requestReason || '').trim() || '会诊申请';
+  return {
+    thing1: { value: `${patientName}-${stageText}`.slice(0, 20) },
+    thing2: { value: reason.slice(0, 20) },
+    thing3: { value: String(invite.department || '').slice(0, 20) },
+    time4: { value: new Date().toLocaleString('zh-CN', { hour12: false }) }
+  };
+}
+
+async function sendWechatSubscribeMessage({ openid, templateId, page, data }) {
+  const resolvedTemplateId = String(templateId || '').trim() || WECHAT_SUBSCRIBE_TEMPLATE_ID;
+  if (!resolvedTemplateId) {
+    return { ok: false, skipped: true, reason: 'missing-template-id' };
+  }
+  const accessToken = await getWxAccessToken();
+  const url = `https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=${encodeURIComponent(accessToken)}`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      touser: openid,
+      template_id: resolvedTemplateId,
+      page: page || WECHAT_MINI_PAGE_PATH,
+      data
+    })
+  });
+  const result = await response.json();
+  if (!response.ok || result.errcode) {
+    return { ok: false, skipped: false, reason: result.errmsg || response.statusText, code: result.errcode };
+  }
+  return { ok: true };
+}
+
+async function notifyInviteesForInvites(consultation, invites) {
+  const targetInvites = (invites || []).filter((invite) => invite && invite.status === 'pending');
+  if (!targetInvites.length) return;
+
+  const bindings = getWechatBindings();
+  const sendTasks = targetInvites.map(async (invite) => {
+    const loginUser = findLoginUserByName(invite.expertName);
+    if (!loginUser) return;
+    const binding = bindings.find((item) => item.workId === loginUser.workId && item.openid);
+    if (!binding) return;
+    const payload = getInviteAlertPayload(consultation, invite);
+    try {
+      await sendWechatSubscribeMessage({
+        openid: binding.openid,
+        templateId: binding.templateId,
+        page: WECHAT_MINI_PAGE_PATH,
+        data: payload
+      });
+    } catch (error) {
+      console.error('wechat notify failed', error.message || error);
+    }
+  });
+  await Promise.allSettled(sendTasks);
+}
+
+function buildInviteeAlertList(consultations, workId) {
+  const loginUser = findLoginUser(workId);
+  if (!loginUser) return [];
+  const name = loginUser.name;
+  return (consultations || []).flatMap((consultation) => {
+    const round1 = (consultation.invites || []).filter((invite) => invite.expertName === name && invite.status === 'pending');
+    const round2 = ((consultation.secondRound && consultation.secondRound.invites) || []).filter((invite) => invite.expertName === name && invite.status === 'pending');
+    return [...round1, ...round2].map((invite) => ({
+      consultationId: consultation.id,
+      expertId: invite.expertId,
+      patientName: consultation.patientName || `患者${String(consultation.id || '').slice(-4)}`,
+      stage: invite.stage || 'round1',
+      department: invite.department || '',
+      requestReason: consultation.requestReason || '',
+      inviteId: invite.id,
+      sentAt: invite.sentAt || 0
+    }));
+  }).sort((a, b) => Number(b.sentAt || 0) - Number(a.sentAt || 0));
 }
 
 function getExperts() {
@@ -810,6 +993,83 @@ function handleRequest(req, res) {
   const parsedUrl = new URL(req.url, `http://${req.headers.host}`);
   const pathname = parsedUrl.pathname;
 
+  if (req.method === 'POST' && pathname === '/api/wx/login') {
+    readBody(req).then(async (body) => {
+      const code = String(body.code || '').trim();
+      const wxSession = await getWxCode2Session(code);
+      const binding = getBindingByOpenId(wxSession.openid);
+      const user = binding ? findLoginUser(binding.workId) : null;
+      sendJson(res, 200, {
+        ok: true,
+        openid: wxSession.openid,
+        sessionKey: wxSession.session_key,
+        binding: binding || null,
+        user: user ? { workId: user.workId, name: user.name, roleHint: user.roleHint } : null
+      });
+    }).catch((error) => sendJson(res, 500, { ok: false, message: error.message || 'wx login failed' }));
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/wx/bind') {
+    readBody(req).then(async (body) => {
+      const workId = String(body.workId || '').trim();
+      const password = String(body.password || '').trim();
+      const user = findLoginUser(workId);
+      if (!user || user.password !== password) {
+        sendJson(res, 401, { ok: false, message: '工号或密码错误' });
+        return;
+      }
+
+      let openid = String(body.openid || '').trim();
+      if (!openid && body.code) {
+        const wxSession = await getWxCode2Session(body.code);
+        openid = wxSession.openid;
+      }
+      if (!openid) {
+        sendJson(res, 400, { ok: false, message: '缺少 openid 或 code' });
+        return;
+      }
+
+      const binding = upsertWechatBinding({
+        openid,
+        workId: user.workId,
+        name: user.name,
+        roleHint: user.roleHint,
+        templateId: String(body.templateId || '').trim()
+      });
+
+      sendJson(res, 200, { ok: true, binding, user: { workId: user.workId, name: user.name, roleHint: user.roleHint } });
+    }).catch((error) => sendJson(res, 500, { ok: false, message: error.message || 'wx bind failed' }));
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/wx/template') {
+    readBody(req).then((body) => {
+      const openid = String(body.openid || '').trim();
+      const templateId = String(body.templateId || '').trim();
+      if (!openid || !templateId) {
+        sendJson(res, 400, { ok: false, message: 'openid 和 templateId 必填' });
+        return;
+      }
+      const existing = getBindingByOpenId(openid);
+      if (!existing) {
+        sendJson(res, 404, { ok: false, message: '未找到绑定信息' });
+        return;
+      }
+      const updated = upsertWechatBinding({ ...existing, templateId });
+      sendJson(res, 200, { ok: true, binding: updated });
+    }).catch((error) => sendJson(res, 500, { ok: false, message: error.message || 'template update failed' }));
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/invitee/alerts') {
+    const workId = parsedUrl.searchParams.get('workId');
+    const consultations = getConsultations();
+    const alerts = buildInviteeAlertList(consultations, workId);
+    sendJson(res, 200, { ok: true, count: alerts.length, alerts });
+    return;
+  }
+
   if (req.method === 'POST' && pathname === '/api/auth/login') {
     readBody(req).then((body) => {
       const { workId, password } = body;
@@ -908,6 +1168,9 @@ function handleRequest(req, res) {
       newConsultation.invites = createRoundOneInvites(newConsultation, experts, now, consultations);
       consultations.push(newConsultation);
       saveConsultations(consultations);
+      notifyInviteesForInvites(newConsultation, newConsultation.invites).catch((error) => {
+        console.error('wechat notify on create failed', error.message || error);
+      });
       sendJson(res, 201, normalizeConsultation(newConsultation));
     }).catch(() => sendJson(res, 500, { ok: false, message: 'create consultation failed' }));
     return;
@@ -959,6 +1222,9 @@ function handleRequest(req, res) {
       const index = consultations.findIndex((item) => item.id === consultationId);
       consultations[index] = updated;
       saveConsultations(consultations);
+      notifyInviteesForInvites(updated, updated.invites).catch((error) => {
+        console.error('wechat notify on reapply failed', error.message || error);
+      });
       sendJson(res, 200, normalizeConsultation(updated));
     }).catch(() => sendJson(res, 500, { ok: false, message: 'reapply round1 failed' }));
     return;
@@ -1011,6 +1277,9 @@ function handleRequest(req, res) {
       const index = consultations.findIndex((item) => item.id === consultationId);
       consultations[index] = updated;
       saveConsultations(consultations);
+      notifyInviteesForInvites(updated, updated.secondRound.invites).catch((error) => {
+        console.error('wechat notify on second round failed', error.message || error);
+      });
       sendJson(res, 200, normalizeConsultation(updated));
     }).catch(() => sendJson(res, 500, { ok: false, message: 'create second round failed' }));
     return;

@@ -1,0 +1,28 @@
+<view class="container">
+  <view class="card">
+    <view class="title">新建会诊申请</view>
+    <input class="input" placeholder="患者姓名（可选）" value="{{patientName}}" bindinput="onInput" data-key="patientName" />
+    <input class="input" placeholder="性别" value="{{gender}}" bindinput="onInput" data-key="gender" />
+    <input class="input" type="number" placeholder="年龄" value="{{age}}" bindinput="onInput" data-key="age" />
+    <textarea class="input" placeholder="会诊原因" value="{{requestReason}}" bindinput="onInput" data-key="requestReason" />
+    <view class="small">科室（每个科室默认 1 人）</view>
+    <view class="row">
+      <checkbox-group bindchange="onDepartmentChange">
+        <label wx:for="{{allDepartments}}" wx:key="*this" class="checkbox-item">
+          <checkbox value="{{item}}" checked="{{selectedDepartments.indexOf(item) >= 0}}" />{{item}}
+        </label>
+      </checkbox-group>
+    </view>
+    <button class="btn-primary" bindtap="submit">提交申请</button>
+    <view class="notice">{{notice}}</view>
+  </view>
+
+  <view class="card">
+    <view class="title">当前会诊单</view>
+    <view wx:if="{{consultations.length === 0}}">暂无数据</view>
+    <view wx:for="{{consultations}}" wx:key="id" class="item">
+      <view>{{item.patientName || ('患者' + item.id.slice(-4))}} · {{item.status}}</view>
+      <view class="small">{{item.requestReason}}</view>
+    </view>
+  </view>
+</view>

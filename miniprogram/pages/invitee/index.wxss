@@ -1,0 +1,5 @@
+.small { color: #506080; font-size: 24rpx; }
+.item { padding: 14rpx 0; border-bottom: 1rpx solid #edf1f8; }
+.row-btn { margin-top: 8rpx; }
+.row-btn button { margin-right: 12rpx; }
+.notice { margin-top: 14rpx; color: #1f4f8b; }

@@ -1,0 +1,28 @@
+page {
+  background: #f4f8ff;
+  color: #1f2a44;
+  font-size: 30rpx;
+}
+
+.container {
+  padding: 24rpx;
+}
+
+.card {
+  background: #ffffff;
+  border-radius: 16rpx;
+  padding: 20rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 8rpx 24rpx rgba(31, 79, 139, 0.08);
+}
+
+.title {
+  font-size: 34rpx;
+  font-weight: 700;
+  margin-bottom: 16rpx;
+}
+
+.btn-primary {
+  background: #1f4f8b;
+  color: #fff;
+}

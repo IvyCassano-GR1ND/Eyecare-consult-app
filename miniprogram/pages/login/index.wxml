@@ -1,0 +1,10 @@
+<view class="container">
+  <view class="card">
+    <view class="title">眼科会诊小程序</view>
+    <view class="hint">请先登录并绑定微信，以便接收会诊弹窗通知</view>
+    <input class="input" placeholder="工号" value="{{workId}}" bindinput="onWorkIdInput" />
+    <input class="input" placeholder="密码" password="true" value="{{password}}" bindinput="onPasswordInput" />
+    <button class="btn-primary" bindtap="onBind">登录并绑定微信</button>
+    <view class="notice">{{notice}}</view>
+  </view>
+</view>

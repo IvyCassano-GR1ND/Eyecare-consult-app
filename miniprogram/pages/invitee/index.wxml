@@ -1,0 +1,16 @@
+<view class="container">
+  <view class="card">
+    <view class="title">待处理邀请</view>
+    <view class="small">当前账号：{{userName}}</view>
+    <view wx:if="{{alerts.length === 0}}">暂无待处理邀请</view>
+    <view wx:for="{{alerts}}" wx:key="inviteId" class="item">
+      <view>{{item.patientName}} · {{item.department}}</view>
+      <view class="small">{{item.stage === 'round2' ? '时间地点确认' : '会诊申请'}} · {{item.requestReason}}</view>
+      <view class="row-btn">
+        <button size="mini" type="primary" data-consult-id="{{item.consultationId}}" data-expert-id="{{item.expertId}}" data-stage="{{item.stage}}" data-status="P" bindtap="respond">同意</button>
+        <button size="mini" data-consult-id="{{item.consultationId}}" data-expert-id="{{item.expertId}}" data-stage="{{item.stage}}" data-status="M" bindtap="respond">拒绝</button>
+      </view>
+    </view>
+    <view class="notice">{{notice}}</view>
+  </view>
+</view>
