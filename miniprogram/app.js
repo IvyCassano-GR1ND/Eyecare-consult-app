@@ -1,7 +1,9 @@
 App({
   globalData: {
-    backendBase: "https://eyecare-consult-app.onrender.com",
+    backendBase: "http://127.0.0.1:3000",
     openid: "",
-    user: null
+    user: null,
+    bindMessage: "",
+    subscribeTemplateId: ""
   }
 });

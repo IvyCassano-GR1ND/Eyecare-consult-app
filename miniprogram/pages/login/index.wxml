@@ -1,10 +1,1 @@
-<view class="container">
-  <view class="card">
-    <view class="title">眼科会诊小程序</view>
-    <view class="hint">请先登录并绑定微信，以便接收会诊弹窗通知</view>
-    <input class="input" placeholder="工号" value="{{workId}}" bindinput="onWorkIdInput" />
-    <input class="input" placeholder="密码" password="true" value="{{password}}" bindinput="onPasswordInput" />
-    <button class="btn-primary" bindtap="onBind">登录并绑定微信</button>
-    <view class="notice">{{notice}}</view>
-  </view>
-</view>
+<view class="container"><view class="page-nav"><button size="mini" bindtap="onPrev">{{labels.prev}}</button><text>{{labels.nav}}</text><view class="nav-spacer"></view></view><view class="card"><view class="title">{{labels.login}}</view><input class="input" placeholder="{{labels.workId}}" value="{{workId}}" bindinput="onWorkIdInput" /><input class="input" placeholder="{{labels.password}}" password="true" value="{{password}}" bindinput="onPasswordInput" /><checkbox-group bindchange="onSubscribeChange"><label class="agreement"><checkbox value="agree" checked="{{subscribeAgreed}}" />{{labels.agreement}}</label></checkbox-group><button class="btn-primary" bindtap="onBind">{{labels.button}}</button><button class="btn-secondary" bindtap="openAdmin">{{labels.admin}}</button><view class="notice">{{notice}}</view></view><view class="card examples-card"><view class="title small-title">{{labels.examples}}</view><view wx:for="{{loginExamples}}" wx:key="workId" class="example-row" bindtap="useExample" data-work-id="{{item.workId}}" data-password="{{item.password}}"><text>{{labels.account}}{{item.workId}}</text><text>{{labels.passwordLabel}}{{item.password}}</text><text>{{labels.name}}{{item.name}}</text></view></view></view>

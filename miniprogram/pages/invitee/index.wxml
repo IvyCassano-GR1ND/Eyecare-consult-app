@@ -1,16 +1,23 @@
 <view class="container">
+  <view class="page-nav"><button size="mini" bindtap="onPrev">{{labels.prev}}</button><text>{{labels.nav}}</text><view class="nav-spacer"></view></view>
   <view class="card">
-    <view class="title">待处理邀请</view>
-    <view class="small">当前账号：{{userName}}</view>
-    <view wx:if="{{alerts.length === 0}}">暂无待处理邀请</view>
-    <view wx:for="{{alerts}}" wx:key="inviteId" class="item">
-      <view>{{item.patientName}} · {{item.department}}</view>
-      <view class="small">{{item.stage === 'round2' ? '时间地点确认' : '会诊申请'}} · {{item.requestReason}}</view>
-      <view class="row-btn">
-        <button size="mini" type="primary" data-consult-id="{{item.consultationId}}" data-expert-id="{{item.expertId}}" data-stage="{{item.stage}}" data-status="P" bindtap="respond">同意</button>
-        <button size="mini" data-consult-id="{{item.consultationId}}" data-expert-id="{{item.expertId}}" data-stage="{{item.stage}}" data-status="M" bindtap="respond">拒绝</button>
+    <view class="title">{{labels.pendingTitle}}</view>
+    <view class="small">{{labels.current}}{{userName}}</view>
+    <view wx:if="{{pending.length === 0}}" class="empty">{{labels.emptyPending}}</view>
+    <view wx:for="{{pending}}" wx:key="inviteId" class="invite-card">
+      <view class="invite-head" bindtap="selectEntry" data-id="{{item.inviteId}}">
+        <view>
+          <view class="consult-patient" bindtap="openDetail" data-consultation-id="{{item.consultationId}}">{{item.patientCode || labels.request}}</view>
+          <view class="small">{{item.stage === 'round2' ? labels.round2 : labels.request}} · {{item.department}}</view>
+          <view class="small">{{labels.gender}}{{item.gender}} {{labels.age}}{{item.age}}</view>
+          <view class="small">{{labels.source}}<text wx:for="{{item.sourceDepartments}}" wx:key="*this">{{item}} </text></view>
+        </view>
+        <view><text class="status">{{labels.pendingStatus}}</text><text wx:if="{{item.manualRequired}}" class="manual-warning">{{labels.manual}}</text></view>
       </view>
+      <view wx:if="{{selectedId === item.inviteId}}" class="detail"><view>{{labels.reason}}{{item.requestReason}}</view><view class="action-row"><button size="mini" type="primary" data-consultation-id="{{item.consultationId}}" data-expert-id="{{item.expertId}}" data-stage="{{item.stage}}" data-status="P" bindtap="respond">{{labels.agree}}</button><button size="mini" data-consultation-id="{{item.consultationId}}" data-expert-id="{{item.expertId}}" data-stage="{{item.stage}}" data-status="M" bindtap="respond">{{labels.reject}}</button></view></view>
     </view>
-    <view class="notice">{{notice}}</view>
   </view>
+  <view wx:if="{{detail}}" class="card"><view class="title">{{labels.detailTitle}}</view><view>{{labels.code}}{{detail.patientCode}}</view><view>{{labels.gender}}{{detail.gender}} {{labels.age}}{{detail.age}}</view><view>{{labels.reason}}{{detail.requestReason}}</view><view>{{labels.source}}<text wx:for="{{detail.requiredDepartments}}" wx:key="department">{{item.department}} </text></view><button size="mini" bindtap="closeDetail">{{labels.close}}</button></view>
+  <view class="card"><view class="title">{{labels.handledTitle}}</view><view wx:if="{{handled.length === 0}}" class="empty">{{labels.emptyHandled}}</view><view wx:for="{{handled}}" wx:key="inviteId" class="item"><view class="consult-patient">{{item.patientCode || labels.request}}</view><view class="small">{{labels.gender}}{{item.gender}} {{labels.age}}{{item.age}}</view><view class="small">{{labels.result}}{{item.statusLabel || item.status}}</view></view></view>
+  <view class="notice">{{notice}}</view>
 </view>

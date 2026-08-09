@@ -2,6 +2,7 @@ const state = {
   token: null,
   experts: [],
   consultations: [],
+  sponsorLegacyCount: 0,
   invitePopupInitialized: false,
   lastSeenInviteIds: new Set(),
   popupTimer: null,
@@ -553,6 +554,12 @@ function renderInlineDetail(consultation, expanded) {
 function renderSponsorConsultations(consultations) {
   const container = byId('consultationList');
   if (!container) return;
+  if (!consultations.length) {
+    container.innerHTML = state.selectedRole === 'sponsor' && state.sponsorLegacyCount > 0
+      ? '<div class="consult-card"><div class="section-title">当前没有归属到你名下的申请单</div><div class="consult-meta">检测到历史申请单缺少发起人归属字段。为保证“仅本人可见”，这些旧记录已被隐藏；你现在新建的申请单会只显示在你自己的发出端。</div></div>'
+      : '<div class="consult-card"><div class="section-title">暂无申请单</div></div>';
+    return;
+  }
   container.innerHTML = consultations.map((consultation) => {
     const expanded = state.expandedConsultationId === consultation.id;
     return `
@@ -789,6 +796,7 @@ async function loadConsultations() {
     : '';
   const response = await fetch(`/api/consultations${sponsorQuery}`);
   const consultations = await response.json();
+  state.sponsorLegacyCount = Number(response.headers.get('X-Legacy-Unowned-Count') || 0);
   state.consultations = consultations;
   renderViews();
 }

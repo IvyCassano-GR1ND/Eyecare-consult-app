@@ -1,6 +1,6 @@
 page {
-  background: #f4f8ff;
-  color: #1f2a44;
+  background: linear-gradient(135deg, #f5f9ff, #eef7ff);
+  color: #243b53;
   font-size: 30rpx;
 }
 
@@ -8,21 +8,30 @@ page {
   padding: 24rpx;
 }
 
+.page-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18rpx; color: #1f4f8b; font-weight: 700; }
+.page-nav button { min-width: 76rpx; color: #1f4f8b; background: #fff; border: 2rpx solid #b8d3ef; }
+.nav-spacer { width: 76rpx; }
+
+.hero { margin: -24rpx -24rpx 28rpx; padding: 54rpx 36rpx 44rpx; background: linear-gradient(135deg, #1f4f8b, #2b6cb0); color: #fff; border-radius: 0 0 36rpx 36rpx; box-shadow: 0 16rpx 48rpx rgba(31,79,139,.2); }
+.hero-title { display: block; font-size: 52rpx; font-weight: 700; line-height: 1.25; }
+.hero-subtitle { display: block; margin-top: 22rpx; font-size: 28rpx; line-height: 1.6; }
+.expert-match { margin: -6rpx 0 18rpx; color: #2f8f5b; font-size: 26rpx; }
+
 .card {
   background: #ffffff;
-  border-radius: 16rpx;
-  padding: 20rpx;
+  border-radius: 36rpx;
+  padding: 34rpx;
   margin-bottom: 20rpx;
   box-shadow: 0 8rpx 24rpx rgba(31, 79, 139, 0.08);
 }
 
 .title {
-  font-size: 34rpx;
+  font-size: 44rpx;
   font-weight: 700;
   margin-bottom: 16rpx;
 }
 
 .btn-primary {
-  background: #1f4f8b;
+  background: #3c7dc0;
   color: #fff;
 }

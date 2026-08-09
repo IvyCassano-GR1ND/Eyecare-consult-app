@@ -1,0 +1,48 @@
+<view class="container">
+  <view class="page-nav">
+    <button size="mini" bindtap="onPrev">{{labels.prev}}</button>
+    <text>{{labels.title}}</text>
+    <view class="nav-spacer"></view>
+  </view>
+  <view wx:if="{{!loggedIn}}" class="card">
+    <view class="title">{{labels.login}}</view>
+    <input class="input" placeholder="{{labels.workId}}" value="{{workId}}" bindinput="onInput" data-key="workId" />
+    <input class="input" placeholder="{{labels.password}}" password="true" value="{{password}}" bindinput="onInput" data-key="password" />
+    <button class="btn-primary" bindtap="login">{{labels.loginButton}}</button>
+    <view class="notice">{{notice}}</view>
+  </view>
+  <view wx:if="{{loggedIn}}">
+    <view class="summary-card">
+      <view class="summary-number">{{todayTotal}}</view>
+      <view class="summary-label">{{labels.total}}</view>
+    </view>
+    <view wx:if="{{!selectedDepartment}}" class="card">
+      <view class="title">{{labels.departmentTitle}}</view>
+      <view wx:if="{{departments.length === 0}}" class="empty">{{labels.empty}}</view>
+      <view wx:for="{{departments}}" wx:key="department" class="department-card" bindtap="selectDepartment" data-department="{{item.department}}">
+        <view class="department-name">{{item.department}}</view>
+        <view class="small">{{item.code}} {{item.count}}{{labels.cases}}</view>
+      </view>
+    </view>
+    <view wx:if="{{selectedDepartment}}" class="card">
+      <button size="mini" class="ghost-btn" bindtap="backDepartments">{{labels.back}}</button>
+      <view class="title">{{selectedDepartment}}</view>
+      <view wx:for="{{rows}}" wx:key="id" class="management-item">
+        <view bindtap="toggleDetail" data-id="{{item.id}}">
+          <view class="consult-patient">{{item.patientCode || labels.request}}</view>
+          <view class="small">{{labels.gender}}{{item.gender}} {{labels.age}}{{item.age}}</view>
+        </view>
+        <view wx:if="{{expandedId === item.id}}" class="detail">
+          <view>{{labels.code}}{{item.patientCode}}</view>
+          <view>{{labels.reason}}{{item.requestReason}}</view>
+          <view>{{labels.departments}}</view>
+          <view wx:for="{{item.requiredDepartments}}" wx:key="department" class="small">{{item.department}} {{item.count}}</view>
+          <view>{{labels.time}}{{item.finalConsultationTime || labels.unfilled}}</view>
+          <view>{{labels.location}}{{item.finalConsultationLocation || labels.unfilled}}</view>
+          <view>{{labels.participants}}</view>
+          <view wx:for="{{item.finalParticipants}}" wx:key="name" class="small">{{item.name}} {{item.department}}</view>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,5 @@
+.hint { margin: 16rpx 0; color: #415275; }
+.notice { margin-bottom: 18rpx; }
+.success { color: #2f8f5b; }
+.btn-primary, .btn-secondary { font-weight: 700; border-radius: 20rpx; }
+.btn-secondary { margin-top: 18rpx; color: #1f4f8b; background: #fff; border: 2rpx solid #1f4f8b; }

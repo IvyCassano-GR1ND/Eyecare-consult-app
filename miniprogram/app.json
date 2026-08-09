@@ -1,11 +1,13 @@
 {
   "pages": [
     "pages/login/index",
+    "pages/role/index",
     "pages/sponsor/index",
-    "pages/invitee/index"
+    "pages/invitee/index",
+    "pages/admin/index"
   ],
   "window": {
-    "navigationBarTitleText": "眼科会诊小程序",
+    "navigationBarTitleText": "\u773c\u79d1\u4f1a\u8bca\u5c0f\u7a0b\u5e8f",
     "navigationBarBackgroundColor": "#1f4f8b",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#f4f8ff"

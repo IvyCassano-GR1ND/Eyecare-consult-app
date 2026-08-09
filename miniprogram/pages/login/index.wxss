@@ -1,3 +1,6 @@
 .hint { margin-bottom: 16rpx; color: #415275; }
 .input { border: 1rpx solid #dbe4f4; border-radius: 12rpx; padding: 18rpx; margin-bottom: 14rpx; background: #fff; }
 .notice { margin-top: 16rpx; color: #1f4f8b; }
+.agreement { display: flex; align-items: center; margin: 8rpx 0 18rpx; color: #415275; font-size: 26rpx; }
+.small-title { font-size: 32rpx; }
+.example-row { display: flex; flex-wrap: wrap; gap: 10rpx 18rpx; padding: 16rpx 0; border-bottom: 1rpx solid #edf1f8; color: #1f4f8b; font-size: 25rpx; }

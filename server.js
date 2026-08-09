@@ -14,6 +14,7 @@ const WECHAT_BINDINGS_FILE = path.join(DATA_DIR, 'wechat-bindings.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const WECHAT_MINI_APP_ID = String(process.env.WECHAT_MINI_APP_ID || '').trim();
 const WECHAT_MINI_APP_SECRET = String(process.env.WECHAT_MINI_APP_SECRET || '').trim();
+const WECHAT_BIND_STRICT = String(process.env.WECHAT_BIND_STRICT || '').trim() === 'true';
 const WECHAT_SUBSCRIBE_TEMPLATE_ID = String(process.env.WECHAT_SUBSCRIBE_TEMPLATE_ID || '').trim();
 const WECHAT_MINI_PAGE_PATH = String(process.env.WECHAT_MINI_PAGE_PATH || 'pages/invitee/index').trim();
 
@@ -228,7 +229,7 @@ function getBindingByOpenId(openid) {
   return getWechatBindings().find((item) => item.openid === normalized) || null;
 }
 
-function upsertWechatBinding({ openid, workId, name, roleHint, templateId }) {
+function upsertWechatBinding({ openid, workId, name, roleHint, templateId, subscriptionAgreed }) {
   const normalizedOpenid = String(openid || '').trim();
   const normalizedWorkId = String(workId || '').trim();
   if (!normalizedOpenid || !normalizedWorkId) return null;
@@ -241,6 +242,7 @@ function upsertWechatBinding({ openid, workId, name, roleHint, templateId }) {
     name: String(name || '').trim(),
     roleHint: String(roleHint || '').trim(),
     templateId: String(templateId || '').trim(),
+    subscriptionAgreed: Boolean(subscriptionAgreed),
     updatedAt: new Date().toISOString()
   };
 
@@ -255,6 +257,11 @@ function upsertWechatBinding({ openid, workId, name, roleHint, templateId }) {
 
 function hasWechatConfig() {
   return Boolean(WECHAT_MINI_APP_ID && WECHAT_MINI_APP_SECRET);
+}
+
+function getLocalWechatOpenId(user) {
+  if (!user || WECHAT_BIND_STRICT) return '';
+  return `local-openid-${user.workId}`;
 }
 
 async function getWxCode2Session(code) {
@@ -367,14 +374,31 @@ function buildInviteeAlertList(consultations, workId) {
     return [...round1, ...round2].map((invite) => ({
       consultationId: consultation.id,
       expertId: invite.expertId,
+      patientCode: consultation.patientCode || '',
+      gender: consultation.gender || '',
+      age: consultation.age || '',
       patientName: consultation.patientName || `患者${String(consultation.id || '').slice(-4)}`,
       stage: invite.stage || 'round1',
       department: invite.department || '',
+      sourceDepartments: getSourceDepartments(consultation),
       requestReason: consultation.requestReason || '',
+      manualRequired: Boolean(consultation.manualRequired),
+      manualRequiredDepartments: consultation.manualRequiredDepartments || [],
       inviteId: invite.id,
       sentAt: invite.sentAt || 0
     }));
   }).sort((a, b) => Number(b.sentAt || 0) - Number(a.sentAt || 0));
+}
+
+function buildInviteeHistoryList(consultations, workId) {
+  const loginUser = findLoginUser(workId);
+  if (!loginUser) return [];
+  return (consultations || []).flatMap((consultation) => {
+    const buildHistory = (invite, stage) => ({ consultationId: consultation.id, expertId: invite.expertId, patientCode: consultation.patientCode || '', gender: consultation.gender || '', age: consultation.age || '', patientName: consultation.patientName || '', stage, department: invite.department || '', sourceDepartments: getSourceDepartments(consultation), requestReason: consultation.requestReason || '', inviteId: invite.id, status: invite.status, statusLabel: getInviteDecisionLabel(invite.status) });
+    const round1 = (consultation.invites || []).filter((invite) => invite.expertName === loginUser.name && invite.status !== 'pending').map((invite) => buildHistory(invite, invite.stage || 'round1'));
+    const round2 = (consultation.secondRound?.invites || []).filter((invite) => invite.expertName === loginUser.name && invite.status !== 'pending').map((invite) => buildHistory(invite, 'round2'));
+    return round1.concat(round2);
+  });
 }
 
 function getExperts() {
@@ -401,6 +425,70 @@ function getConsultations() {
 function saveConsultations(consultations) {
   ensureDataDir();
   writeJson(CONSULTATIONS_FILE, consultations);
+}
+
+const DEPARTMENT_CODES = {
+  '眼底病': 'YD',
+  '青光眼': 'QG',
+  '角膜病': 'JM',
+  '白内障': 'BN',
+  '眼整形': 'YZ',
+  '眼眶病': 'YK'
+};
+
+function getDepartmentCode(department) {
+  const normalized = String(department || '').trim();
+  if (DEPARTMENT_CODES[normalized]) return DEPARTMENT_CODES[normalized];
+  return normalized.replace(/[^\u4e00-\u9fff]/g, '').slice(0, 2).toUpperCase() || 'PT';
+}
+
+function getConsultationCreatedAt(consultation) {
+  if (consultation.createdAt) return Number(consultation.createdAt) || 0;
+  const match = String(consultation.id || '').match(/(\d{10,})/);
+  return match ? Number(match[1]) : 0;
+}
+
+function getPrimaryDepartment(consultation) {
+  return String(consultation.department || consultation.requiredDepartments?.[0]?.department || '').trim();
+}
+
+function ensurePatientCodes(consultations) {
+  const counters = {};
+  consultations.forEach((consultation) => {
+    const code = String(consultation.patientCode || '').trim();
+    const match = code.match(/^[A-Z]+(\d{4})$/);
+    if (match) {
+      const prefix = code.slice(0, -4);
+      counters[prefix] = Math.max(counters[prefix] || 0, Number(match[1]));
+    }
+  });
+  const ordered = [...consultations].sort((a, b) => getConsultationCreatedAt(a) - getConsultationCreatedAt(b));
+  let changed = false;
+  ordered.forEach((consultation) => {
+    if (consultation.patientCode) return;
+    const prefix = getDepartmentCode(getPrimaryDepartment(consultation));
+    counters[prefix] = (counters[prefix] || 0) + 1;
+    consultation.patientCode = `${prefix}${String(counters[prefix]).padStart(4, '0')}`;
+    changed = true;
+  });
+  return changed;
+}
+
+function getSourceDepartments(consultation) {
+  return (consultation.requiredDepartments || []).map((row) => String(row.department || '').trim()).filter(Boolean);
+}
+
+function getInviteDecisionLabel(status) {
+  if (status === 'P') return '同意';
+  if (status === 'M') return '拒绝';
+  if (status === 'U') return '已过期';
+  return '待处理';
+}
+
+function isTodayBeijing(timestamp) {
+  if (!timestamp) return false;
+  const format = (value) => new Intl.DateTimeFormat('en-CA', { timeZone: BEIJING_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+  return format(timestamp) === format(Date.now());
 }
 
 function buildEyeData(body, key) {
@@ -511,8 +599,7 @@ function buildRoundOneCandidates(consultation, experts) {
     });
   });
 
-  const fallback = pool.filter((expert) => !chosenIds.has(expert.id));
-  return [...selected, ...fallback];
+  return selected;
 }
 
 function createRoundOneInvites(consultation, experts, now, consultations) {
@@ -535,9 +622,72 @@ function createRoundOneInvites(consultation, experts, now, consultations) {
     reminderAt: null,
     expiresAt: null,
     reminderSent: false,
+    sendAttempts: 1,
     note: `第1次发送（${firstSlotLabel}），待回复`,
     conflict: detectConflict(consultation, expert, consultations)
   }));
+}
+
+function getRoundOneDepartmentNeed(consultation, department) {
+  const row = (consultation.requiredDepartments || []).find((item) => String(item.department || '').trim() === department);
+  return Math.max(0, Number(row?.count || 0));
+}
+
+function createRotatedRoundOneInvites(consultation, experts, now, consultations) {
+  const currentCycle = Number(consultation.roundOneCycle || 1);
+  const occupied = new Set((consultation.invites || [])
+    .filter((invite) => invite.stage === 'round1' && Number(invite.cycle || 1) === currentCycle)
+    .map((invite) => invite.expertId));
+  const rejected = new Set(consultation.rejectedExpertIds || []);
+  const additions = [];
+
+  (consultation.requiredDepartments || []).forEach((row) => {
+    const department = String(row.department || '').trim();
+    const need = getRoundOneDepartmentNeed(consultation, department);
+    if (!department || !need) return;
+    const agreed = (consultation.invites || []).filter((invite) => (
+      invite.stage === 'round1'
+      && Number(invite.cycle || 1) === currentCycle
+      && invite.department === department
+      && invite.status === 'P'
+    )).length;
+    const pending = (consultation.invites || []).filter((invite) => (
+      invite.stage === 'round1'
+      && Number(invite.cycle || 1) === currentCycle
+      && invite.department === department
+      && invite.status === 'pending'
+    )).length;
+    const shortage = Math.max(0, need - agreed - pending);
+    if (!shortage) return;
+
+    const candidates = experts.filter((expert) => (
+      expert.available
+      && expert.department === department
+      && !occupied.has(expert.id)
+      && !rejected.has(expert.id)
+    ));
+    candidates.slice(0, shortage).forEach((expert, index) => {
+      occupied.add(expert.id);
+      additions.push({
+        id: `${consultation.id}-rotate-${currentCycle}-${now}-${department}-${index}`,
+        stage: 'round1',
+        cycle: currentCycle,
+        expertId: expert.id,
+        expertName: expert.name,
+        department: expert.department,
+        round: consultation.currentRound || 1,
+        status: 'pending',
+        sentAt: now,
+        reminderAt: null,
+        expiresAt: null,
+        reminderSent: false,
+        sendAttempts: 1,
+        note: '下一相邻时段递补发送，待回复',
+        conflict: detectConflict(consultation, expert, consultations)
+      });
+    });
+  });
+  return additions;
 }
 
 function createCoverageGapRoundOneInvites(consultation, experts, now, consultations) {
@@ -608,7 +758,14 @@ function createSecondRoundInvites(consultation, experts, rows, now) {
     department: String(row.department || '').trim(),
     name: String(row.name || '').trim()
   })).filter((row) => row.name);
-  let recipients = (consultation.invites || []).filter((invite) => invite.status === 'P').map((invite) => ({
+  const cycle = Number(consultation.roundOneCycle || 1);
+  const currentRoundParticipants = (consultation.invites || []).filter((invite) => (
+    invite.stage === 'round1' && Number(invite.cycle || 1) === cycle && invite.status === 'P'
+  ));
+  const previousConfirmationParticipants = cycle > 1
+    ? (consultation.secondRound?.invites || []).filter((invite) => invite.status === 'P')
+    : [];
+  let recipients = [...currentRoundParticipants, ...previousConfirmationParticipants].map((invite) => ({
     id: invite.expertId,
     name: invite.expertName,
     department: invite.department
@@ -623,7 +780,6 @@ function createSecondRoundInvites(consultation, experts, rows, now) {
 
   recipients = recipients.filter((value, index, arr) => arr.findIndex((item) => item.id === value.id) === index);
 
-  const cycle = Number(consultation.roundOneCycle || 1);
   return recipients.map((expert, index) => ({
     id: `${consultation.id}-r2-${cycle}-${now}-${index}`,
     stage: 'round2',
@@ -826,6 +982,68 @@ function evaluateConsultation(consultation, experts, now = Date.now(), consultat
   return updated;
 }
 
+function processScheduledSendsV2(consultations, nowMs = Date.now()) {
+  let changed = false;
+  const experts = getExperts();
+  const next = consultations.map((consultation) => {
+    const current = ensureSecondRound(ensureSendPlan(consultation, nowMs));
+    if (current.status !== 'round1_inviting') return current;
+
+    for (const slot of current.sendPlan) {
+      if (slot.sentAt || nowMs < slot.slotAt || current.sendCount >= 3) continue;
+      slot.sentAt = nowMs;
+      current.sendCount += 1;
+      const slotLabel = getSlotLabel(slot.slotAt);
+      const pending = (current.invites || []).filter((invite) => invite.status === 'pending');
+      const canRetry = pending.some((invite) => Number(invite.sendAttempts || 1) < 2);
+
+      if (canRetry) {
+        current.invites = current.invites.map((invite) => invite.status === 'pending'
+          ? { ...invite, sendAttempts: Number(invite.sendAttempts || 1) + 1, note: `第${current.sendCount}次发送（${slotLabel}），待回复` }
+          : invite);
+        current.message = `第一轮在${slotLabel}时段补发，等待专家回复`;
+      } else {
+        current.invites = current.invites.map((invite) => invite.status === 'pending'
+          ? { ...invite, status: 'U', note: '同一专家已发送两次，未回复，转发其他专家' }
+          : invite);
+        const additions = createRotatedRoundOneInvites(current, experts, nowMs, consultations);
+        if (additions.length) {
+          current.invites = [...current.invites, ...additions];
+          current.sendPlan = buildSendPlan(nowMs);
+          current.sendCount = 1;
+          current.message = `已在${slotLabel}时段转发同科室其他专家，等待回复`;
+          notifyInviteesForInvites(current, additions).catch((error) => {
+            console.error('wechat notify on rotated invite failed', error.message || error);
+          });
+        } else {
+          current.message = `第一轮${slotLabel}时段后暂无可递补专家`;
+        }
+      }
+      changed = true;
+    }
+
+    const exhaustedDepartments = (current.requiredDepartments || []).filter((row) => {
+      const department = String(row.department || '').trim();
+      const need = getRoundOneDepartmentNeed(current, department);
+      const agreed = (current.invites || []).filter((invite) => invite.department === department && invite.status === 'P').length;
+      const pending = (current.invites || []).filter((invite) => invite.department === department && invite.status === 'pending').length;
+      const uniqueSent = new Set((current.invites || []).filter((invite) => invite.department === department).map((invite) => invite.expertId)).size;
+      return need > agreed && pending === 0 && uniqueSent >= need * 2;
+    });
+    if (exhaustedDepartments.length) {
+      current.status = 'round1_fallback';
+      current.manualRequired = true;
+      current.manualRequiredDepartments = exhaustedDepartments.map((row) => row.department);
+      current.message = '第一轮已发送该科室2n位专家仍未达到人数，需人工处理';
+      recountRoundOne(current);
+      changed = true;
+    }
+    evaluateRoundOneState(current);
+    return current;
+  });
+  return { consultations: next, changed };
+}
+
 function processScheduledSends(consultations, nowMs = Date.now()) {
   let changed = false;
   const next = consultations.map((consultation) => {
@@ -959,6 +1177,27 @@ function getCompletedManagementRows(consultations) {
     .sort((a, b) => Number(a.archivedAt || 0) - Number(b.archivedAt || 0));
 }
 
+function getManagementOverview(consultations) {
+  const rows = getCompletedManagementRows(consultations);
+  const groups = new Map();
+  rows.forEach((row) => {
+    const department = getPrimaryDepartment(row);
+    if (!groups.has(department)) groups.set(department, []);
+    groups.get(department).push(row);
+  });
+  const departments = [...groups.entries()].sort(([a], [b]) => getDepartmentCode(a).localeCompare(getDepartmentCode(b))).map(([department, items]) => ({
+    department,
+    code: getDepartmentCode(department),
+    count: items.length,
+    rows: items.sort((a, b) => String(a.patientCode || '').localeCompare(String(b.patientCode || '')))
+  }));
+  return {
+    todayTotal: rows.filter((row) => isTodayBeijing(row.archivedAt)).length,
+    departments,
+    rows
+  };
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
@@ -978,6 +1217,14 @@ function readBody(req) {
 
 function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+function sendJsonWithHeaders(res, statusCode, payload, headers = {}) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    ...headers
+  });
   res.end(JSON.stringify(payload));
 }
 
@@ -1031,12 +1278,27 @@ function handleRequest(req, res) {
       }
 
       let openid = String(body.openid || '').trim();
-      if (!openid && body.code) {
-        const wxSession = await getWxCode2Session(body.code);
-        openid = wxSession.openid;
+      let bindMode = 'wechat';
+      const wxConfigured = hasWechatConfig();
+      if (!openid && body.code && wxConfigured) {
+        try {
+          const wxSession = await getWxCode2Session(body.code);
+          openid = wxSession.openid;
+        } catch (error) {
+          openid = getLocalWechatOpenId(user);
+          bindMode = openid ? 'wechat-fallback' : 'wechat';
+          if (!openid) {
+            throw error;
+          }
+        }
+      }
+      if (!openid && !wxConfigured) {
+        // Local/dev fallback so workflow testing can continue without real WeChat credentials.
+        openid = getLocalWechatOpenId(user);
+        bindMode = openid ? 'local-fallback' : 'wechat';
       }
       if (!openid) {
-        sendJson(res, 400, { ok: false, message: '缺少 openid 或 code' });
+        sendJson(res, 400, { ok: false, message: '缺少 openid 或 code；若需真实微信绑定，请先配置 WECHAT_MINI_APP_ID/WECHAT_MINI_APP_SECRET' });
         return;
       }
 
@@ -1045,10 +1307,17 @@ function handleRequest(req, res) {
         workId: user.workId,
         name: user.name,
         roleHint: user.roleHint,
-        templateId: String(body.templateId || '').trim()
+        templateId: String(body.templateId || '').trim(),
+        subscriptionAgreed: body.subscriptionAgreed === true
       });
 
-      sendJson(res, 200, { ok: true, binding, user: { workId: user.workId, name: user.name, roleHint: user.roleHint } });
+      sendJson(res, 200, {
+        ok: true,
+        binding,
+        user: { workId: user.workId, name: user.name, roleHint: user.roleHint },
+        mode: bindMode,
+        message: bindMode === 'wechat' ? '绑定成功' : '绑定成功（本地测试模式）'
+      });
     }).catch((error) => sendJson(res, 500, { ok: false, message: error.message || 'wx bind failed' }));
     return;
   }
@@ -1075,8 +1344,17 @@ function handleRequest(req, res) {
   if (req.method === 'GET' && pathname === '/api/invitee/alerts') {
     const workId = parsedUrl.searchParams.get('workId');
     const consultations = getConsultations();
+    if (ensurePatientCodes(consultations)) saveConsultations(consultations);
     const alerts = buildInviteeAlertList(consultations, workId);
     sendJson(res, 200, { ok: true, count: alerts.length, alerts });
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/invitee/history') {
+    const workId = parsedUrl.searchParams.get('workId');
+    const consultations = getConsultations();
+    if (ensurePatientCodes(consultations)) saveConsultations(consultations);
+    sendJson(res, 200, { ok: true, alerts: buildInviteeHistoryList(consultations, workId) });
     return;
   }
 
@@ -1118,14 +1396,26 @@ function handleRequest(req, res) {
     const experts = getExperts();
     const now = Date.now();
     const allConsultations = getConsultations();
+    if (ensurePatientCodes(allConsultations)) saveConsultations(allConsultations);
     const evaluated = allConsultations.map((consultation) => evaluateConsultation(consultation, experts, now, allConsultations));
-    const scheduled = processScheduledSends(evaluated, now).consultations;
+    const scheduled = processScheduledSendsV2(evaluated, now).consultations;
     saveConsultations(scheduled);
     const sponsorWorkId = String(parsedUrl.searchParams.get('sponsorWorkId') || '').trim();
+    const sponsorName = String(parsedUrl.searchParams.get('sponsorName') || '').trim();
     const filtered = sponsorWorkId
       ? scheduled.filter((consultation) => String(consultation.sponsorWorkId || '').trim() === sponsorWorkId)
-      : scheduled;
-    sendJson(res, 200, filtered.map((consultation) => normalizeConsultation(consultation)));
+      : (sponsorName
+          ? scheduled.filter((consultation) => String(consultation.sponsorName || '').trim() === sponsorName)
+          : scheduled);
+    const legacyUnownedCount = sponsorWorkId
+      ? scheduled.filter((consultation) => !String(consultation.sponsorWorkId || '').trim()).length
+      : 0;
+    sendJsonWithHeaders(
+      res,
+      200,
+      filtered.map((consultation) => normalizeConsultation(consultation)),
+      sponsorWorkId ? { 'X-Legacy-Unowned-Count': String(legacyUnownedCount) } : {}
+    );
     return;
   }
 
@@ -1133,10 +1423,18 @@ function handleRequest(req, res) {
     const experts = getExperts();
     const now = Date.now();
     const allConsultations = getConsultations();
+    if (ensurePatientCodes(allConsultations)) saveConsultations(allConsultations);
     const evaluated = allConsultations.map((consultation) => evaluateConsultation(consultation, experts, now, allConsultations));
-    const scheduled = processScheduledSends(evaluated, now).consultations;
+    const scheduled = processScheduledSendsV2(evaluated, now).consultations;
     saveConsultations(scheduled);
     sendJson(res, 200, getCompletedManagementRows(scheduled));
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/management/overview') {
+    const allConsultations = getConsultations();
+    if (ensurePatientCodes(allConsultations)) saveConsultations(allConsultations);
+    sendJson(res, 200, getManagementOverview(allConsultations));
     return;
   }
 
@@ -1148,6 +1446,7 @@ function handleRequest(req, res) {
       const roundOnePayload = buildRoundOnePayload(body);
       const newConsultation = {
         id: `consult-${now}`,
+        createdAt: now,
         ...roundOnePayload,
         consultationTime: '',
         consultationLocation: '',
@@ -1178,6 +1477,7 @@ function handleRequest(req, res) {
         archived: false,
         records: []
       };
+      ensurePatientCodes([...consultations, newConsultation]);
       newConsultation.requiredExpertRefs = resolveRequiredExpertsFromNames(newConsultation.requiredExpertNames, experts);
       newConsultation.invites = createRoundOneInvites(newConsultation, experts, now, consultations);
       consultations.push(newConsultation);
@@ -1428,7 +1728,7 @@ function startServer() {
       const now = Date.now();
       const allConsultations = getConsultations();
       const evaluated = allConsultations.map((consultation) => evaluateConsultation(consultation, experts, now, allConsultations));
-      const scheduledResult = processScheduledSends(evaluated, now);
+      const scheduledResult = processScheduledSendsV2(evaluated, now);
       if (scheduledResult.changed) {
         saveConsultations(scheduledResult.consultations);
       }
